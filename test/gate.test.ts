@@ -265,7 +265,7 @@ test("the hook refuses a push to main and lets a feature branch's push through",
   assert.equal(push("git push -u origin feat/x"), null);
   assert.equal(push("git push"), null, "a bare push from a feature branch");
 
-  repo.g("checkout", "-q", "-b", "main");
+  repo.g("checkout", "-q", "-B", "main"); // -B: init.defaultBranch=main already makes it
   assert.equal(decided(push("git push")).permissionDecision, "deny", "a bare push from main");
   assert.equal(decisions(repo.dir).length, 0, "a push is not a commit, so no gate.decision");
 });
