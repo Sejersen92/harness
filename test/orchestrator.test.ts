@@ -252,11 +252,11 @@ test("the PROGRAMME-n.md template carries what the coverage check reads for a bu
   assert.match(template, /^- S\d+: /m, "Not doing shows no story line");
 });
 
-test("the plugin's version is the one that records the lineage (LN1)", () => {
+test("the plugin's version is the one that brings the decision mandate (MD-H)", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const plugin = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8"));
-  assert.equal(pkg.version, "0.21.3");
-  assert.equal(plugin.version, "0.21.3");
+  assert.equal(pkg.version, "0.22.0");
+  assert.equal(plugin.version, "0.22.0");
 });
 
 test("a task's scope includes its wiring: implementers change it without escalating, the evaluator accepts it (H12)", () => {
@@ -298,4 +298,93 @@ test("an unattended run takes a standing approval for two kinds of decision, rec
   assert.match(standing, /Never take a standing approval for anything else: a fact only the person has/);
   assert.match(standing, /\*\*at most two\*\* for one task: a third stop on the same task is a hand-back/);
   assert.ok(unattended.indexOf("**Standing approval") < unattended.indexOf("- **Hand back** like this"), "the standing approval comes before the hand-back");
+});
+
+// ---- MD-H: a decision mandate for unattended runs (briefs/MD.md in PreviouslyUpcoming, D1-D4) ----
+
+function unattendedSection(): string {
+  const text = readFileSync(join(root, "agents/orchestrator.md"), "utf8").replace(/\r\n/g, "\n");
+  return text.split("## Unattended runs")[1]?.split("### A person's decision")[0] ?? "";
+}
+
+function mandateRule(): string {
+  return unattendedSection().split("- **Mandate: ")[1]?.split("- **Hand back** like this")[0] ?? "";
+}
+
+test("MD-H D1: the RUN line may carry a mandate; none, or a level it doesn't know, means none (C1)", () => {
+  const unattended = unattendedSection();
+  assert.match(unattended, /`RUN: PLAN-n, unattended, mandate: recommended` or `RUN: PLAN-n, unattended, mandate: judgement`/);
+  assert.match(unattended, /With no mandate, or with any other word after `mandate:`, you have none/);
+  assert.match(unattended, /A `DECISION` run's first line carries the same mandate as the run it continues/);
+  assert.match(unattended, /Every other choice in step 5 is a hand-back, unless standing approval or the run's mandate \(both below\) covers it/);
+});
+
+test("MD-H C1: standing approval is unchanged and comes first; the mandate sits between it and the hand-back", () => {
+  const unattended = unattendedSection();
+  const standing = unattended.indexOf("- **Standing approval: ");
+  const mandate = unattended.indexOf("- **Mandate: ");
+  const handback = unattended.indexOf("- **Hand back** like this");
+  assert.ok(standing >= 0 && standing < mandate && mandate < handback, "order: standing approval, mandate, hand back");
+  assert.match(mandateRule(), /Standing approval comes first: a stop it covers is a standing approval, at every level/);
+  assert.match(mandateRule(), /only when the first line gives one/);
+});
+
+test("MD-H D1 C2: under recommended, a stop the person would decide takes the option the orchestrator recommends", () => {
+  const rule = mandateRule();
+  assert.match(rule, /at a stop that step 5 would put to the person \(what is to be built has to change, or rule S1\)/);
+  assert.match(rule, /\*\*`recommended`\*\*: when you would recommend one of the options \([^)]*a design choice between options that both hold[^)]*\), take the option you recommend/);
+});
+
+test("MD-H D1 C3: only judgement decides a stop with no clear recommendation, and gives its reason", () => {
+  const rule = mandateRule();
+  assert.match(rule, /\*\*`judgement`\*\*: as `recommended`, and also when no option is clearly better: choose one, or write your own, and give the reason in one or two sentences/);
+  assert.doesNotMatch(rule.split("**`judgement`**")[0] ?? "", /no option is clearly better/, "recommended must not reach stops with no recommendation");
+  assert.match(rule, /under `judgement`, a `## Reason` section after the options with your reason/);
+});
+
+const hardStops: [string, RegExp][] = [
+  ["a security finding (S6)", /\*\*Security:\*\* rule S6, a high finding or a medium still open after its fix round\. It is never re-planned or fixed under a mandate\./],
+  ["a security or privacy trade-off", /So is any security or privacy trade-off, as for standing approval\./],
+  ["anything outside the repository or the brief", /\*\*Scope:\*\* anything outside the repository, or outside the brief\./],
+  ["a criterion weakened or a test changed to pass", /\*\*Acceptance criteria:\*\* a criterion dropped, weakened, or reworded so it's easier to pass, or a test changed so it passes, beyond standing approval's test correction\./],
+  ["credentials", /\*\*Guarded changes:\*\* credentials or secrets,/],
+  ["deleting data", /\*\*Guarded changes:\*\*[^\n]*deleting data,/],
+  ["the commit gate", /\*\*Guarded changes:\*\*[^\n]*the commit gate \(`routing\.yaml`'s `eval`\),/],
+  ["a design contract", /\*\*Guarded changes:\*\*[^\n]*a design contract,/],
+  ["a new package", /\*\*Guarded changes:\*\*[^\n]*a new package or a dependency changed,/],
+  ["a push elsewhere", /\*\*Guarded changes:\*\*[^\n]*a push anywhere but the run's own branch\./],
+  ["a contract or data change", /\*\*A contract or data change:\*\* an API contract, a schema, a migration or stored data\./],
+  ["a fact only the person has", /\*\*A fact only the person has:\*\* an id, a name, an account, a production value\./],
+  ["what the brief says to hand back", /\*\*Anything the brief says to hand back\.\*\*/],
+  ["a refused gate or tool (S3, S5)", /the gate or a tool refused \(rules S3 and S5\)/],
+  ["a second stop after a mandate decision", /the same task stops again after a mandate decision on it/],
+];
+
+for (const [name, pattern] of hardStops) {
+  test(`MD-H D2 C4: a hard stop at both levels - ${name}`, () => {
+    const rule = mandateRule();
+    const hard = rule.split("**Hard stops: never decided under a mandate, at either level.**")[1]?.split("**A budget.**")[0] ?? "";
+    assert.ok(hard.length > 0, "the mandate has no hard-stop list");
+    assert.match(hard, /Each of these is a hand-back/);
+    assert.match(hard, pattern);
+  });
+}
+
+test("MD-H D4 C5: at most 5 a run and 2 a task, standing approvals counted together; unchanged without a mandate", () => {
+  const rule = mandateRule();
+  assert.match(rule, /Take at most \*\*5\*\* mandate decisions in one run and at most \*\*2\*\* for one task/);
+  assert.match(rule, /Standing approvals count toward both, together with the mandate decisions, in a run that has a mandate; with no mandate, standing approval's own limit is unchanged/);
+  assert.match(rule, /The next stop after either limit is a hand-back, with every decision taken so far in its evidence/);
+});
+
+test("MD-H D3: a mandate decision is provisional and recorded like a standing approval, with its own prefix and file", () => {
+  const rule = mandateRule();
+  assert.match(rule, /harness-emit human\.intervention --task PLAN-n\.m --data '\{"reason":"decided: mandate recommended: <the option, short>"\}'/);
+  assert.match(rule, /handback\/PLAN-n\.m\/MANDATE-<UTC yyyyMMddTHHmmssZ>\.md/);
+  assert.match(rule, /the one you took marked `\(taken: mandate <level>\)`/);
+  assert.match(rule, /with `\(mandate <level>, provisional\)` after it in the brief's Decisions/);
+  assert.match(rule, /continue from the baseline in the tree/);
+  assert.match(rule, /In your report \(step 6\), list each mandate decision/);
+  // A mandate decision is a decision, not a wait: it must never read as a hand-back to PU.
+  assert.doesNotMatch(rule, /"reason":"handback: /);
 });

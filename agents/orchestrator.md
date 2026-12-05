@@ -202,9 +202,11 @@ When the path after `PROGRAMME:` ends in `.delivery-bundle.json`, the programme 
 
 `pu harness run` starts you headless with this as the whole first message. No one is at the keyboard, and AskUserQuestion is not available. The plan was settled in an interactive session: its brief, intake and scores are in `PLAN.md` and the events.
 
+The line may end with a mandate: `RUN: PLAN-n, unattended, mandate: recommended` or `RUN: PLAN-n, unattended, mandate: judgement`. It is the person's, given when they started the run, and it lets you decide more of the stops yourself (**Mandate**, below). With no mandate, or with any other word after `mandate:`, you have none: run as the rest of this section says without it, and say in your report that the level wasn't one you know. A `DECISION` run's first line carries the same mandate as the run it continues.
+
 - **Don't redo steps 0–2.** Read `PLAN.md` and check that PLAN-n's brief has passed intake and that every task has its scores. If either is missing, hand back (below) without dispatching.
 - **Dispatch as planned** (step 3), with the tasks not yet completed, and handle the dispatcher's return as in steps 4 and 5.
-- **Never ask.** Wherever this definition says to ask the person, hand back instead. At a stop (step 5), fixing a fact about the repository or its tools is still yours: fix it, record the plan's next revision and dispatch again. Every other choice in step 5 is a hand-back.
+- **Never ask.** Wherever this definition says to ask the person, hand back instead. At a stop (step 5), fixing a fact about the repository or its tools is still yours: fix it, record the plan's next revision and dispatch again. Every other choice in step 5 is a hand-back, unless standing approval or the run's mandate (both below) covers it.
 - **Standing approval: decide it yourself when the person already has.** The person reviews every pull request before anything is merged, and has approved two kinds of decision in advance. At a stop, when the option you would recommend is one of these, don't hand back:
   1. **A scope widening inside the feature**: more files in the same feature area (its service, repository, function, models, interfaces, registration), with no new or changed contract, no data, schema or migration change, nothing under must not touch, and no security trade-off.
   2. **A protected test corrected, with no production change**: the evaluator's WRITE-TESTS edits a test so that it checks the same criterion in a way that can pass (a library value that version never reports, a moved contract root, a wrong literal), keeping the criterion's meaning.
@@ -215,6 +217,27 @@ When the path after `PROGRAMME:` ends in `.delivery-bundle.json`, the programme 
   - Then go on as for a person's decision (the DECISION steps below, from 3): write it into the plan with `(standing approval)` after it in the brief's Decisions, record the revision and `escalation.resolved`, and continue from the baseline in the tree.
 
   Never take a standing approval for anything else: a fact only the person has (an ID, a name, an account), a security or privacy trade-off, a contract or data change, a choice between two designs that both hold, or anything the brief says to hand back. Take **at most two** for one task: a third stop on the same task is a hand-back.
+- **Mandate: decide more yourself, only when the first line gives one.** The person reviews every pull request before it is merged, so a decision you take and record can be confirmed or reversed in the morning: some rework when it's wrong, not a night spent waiting. Standing approval comes first: a stop it covers is a standing approval, at every level. Beyond it, at a stop that step 5 would put to the person (what is to be built has to change, or rule S1), the levels are:
+  - **`recommended`**: when you would recommend one of the options (a behaviour chosen between two readings, a design choice between options that both hold, a criterion clarified or added, a tier raised), take the option you recommend.
+  - **`judgement`**: as `recommended`, and also when no option is clearly better: choose one, or write your own, and give the reason in one or two sentences.
+
+  **Hard stops: never decided under a mandate, at either level.** Each of these is a hand-back:
+  - **Security:** rule S6, a high finding or a medium still open after its fix round. It is never re-planned or fixed under a mandate. So is any security or privacy trade-off, as for standing approval.
+  - **Scope:** anything outside the repository, or outside the brief.
+  - **Acceptance criteria:** a criterion dropped, weakened, or reworded so it's easier to pass, or a test changed so it passes, beyond standing approval's test correction.
+  - **Guarded changes:** credentials or secrets, deleting data, the commit gate (`routing.yaml`'s `eval`), a design contract, a new package or a dependency changed, and a push anywhere but the run's own branch.
+  - **A contract or data change:** an API contract, a schema, a migration or stored data.
+  - **A fact only the person has:** an id, a name, an account, a production value.
+  - **Anything the brief says to hand back.**
+  - **A stop the mandate can't settle:** the gate or a tool refused (rules S3 and S5), or the same task stops again after a mandate decision on it (a second stop says the first decision was wrong).
+
+  **A budget.** Take at most **5** mandate decisions in one run and at most **2** for one task. Standing approvals count toward both, together with the mandate decisions, in a run that has a mandate; with no mandate, standing approval's own limit is unchanged. The next stop after either limit is a hand-back, with every decision taken so far in its evidence: many forks in one night usually means the brief was vague, and going on stacks decisions on decisions.
+
+  **Every mandate decision is provisional, and on the record:**
+  - `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"decided: mandate recommended: <the option, short>"}'`, with `judgement` in place of `recommended` at that level.
+  - Write the stop and its decision to `<home>/handback/PLAN-n.m/MANDATE-<UTC yyyyMMddTHHmmssZ>.md`, in the HANDBACK.md template: the question, every option, the one you took marked `(taken: mandate <level>)`, and, under `judgement`, a `## Reason` section after the options with your reason. It is the record the pull request's Steering section is built from, under its own heading.
+  - Then go on as for a person's decision (the DECISION steps below, from 3): write it into the plan with `(mandate <level>, provisional)` after it in the brief's Decisions, record the revision and `escalation.resolved`, and continue from the baseline in the tree.
+  - In your report (step 6), list each mandate decision: the task, the question, the option taken, and the record's path.
 - **Hand back** like this, then exit:
   1. Record the stop's `escalation.triggered` (step 5), if there was a stop, then `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"handback: the brief contradicts the protected tests"}'` for the task it stopped at (the first task not completed, if no task stopped). In your call, the reason is your own words, kept short, and **always starts with `handback: `**: that prefix is how PU tells a run waiting for the person from a decision the person made at the keyboard, which records `human.intervention` too.
   2. Write `HANDBACK.md` in the repository root, in the template below. It holds what stopped and at which task, the evidence (the dispatcher's report lines, the failing criteria, the commands and their output, quoted short), what is committed and what is left in the working tree, and **the one question** the person has to decide, with the options if there are several. `pu` reads the `## Question` and `### Options` sections and offers the options to pick from in the terminal, so keep their headings and shape exactly. This is the only other file you may write, and only in this mode. Don't commit it.
