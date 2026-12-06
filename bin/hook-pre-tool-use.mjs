@@ -7671,7 +7671,7 @@ var plansIn = (prompt) => {
 // src/lib/plan.ts
 import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
 var PD = /^PD([1-9]\d*)(?=[\s:]|$)/;
-var ID = /^(?:C|PD)[1-9]\d*$/;
+var ID = /^(?:C|D|PD)[1-9]\d*$/;
 function decisionItems(body) {
   const indent = (l) => l.match(/^\s*/)?.[0].length ?? 0;
   const items = [];

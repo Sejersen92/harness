@@ -366,6 +366,14 @@ test("PD-J H1: a programme plan accepts PD ids beside its phase criteria, and st
   assert.deepEqual(onlyPd.uncited, ["PLAN-8.1/AC-1"], "a PD id alone cites no phase criterion");
 });
 
+test("PD-J H1: a brief D-id in the group doesn't hide the PD and C ids beside it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const decisions = ["  - PD1 Which store: Cosmos (the person)"];
+  assert.deepEqual(citationVerdict(pdPlan(dir, decisions, ["AC-1 (C3, D1, PD1) stores it"], "PROG-6/PHASE-0"), "PLAN-8").problems, []);
+  assert.deepEqual(citationVerdict(pdPlan(dir, decisions, ["AC-1 (D2, PD1) stores it"]), "PLAN-8").problems, []);
+  assert.equal(citationVerdict(pdPlan(dir, decisions, ["AC-1 (when empty, PD1) stores it"]), "PLAN-8").allowed, false, "a group with words isn't a citation");
+});
+
 test("PD-J H1: the hook refuses an agent on a plan with an unnumbered decision, and lets it through once it is numbered and cited", () => {
   const dir = makeRepo();
   const plan = pdPlan(dir, ["  - Which store: Cosmos (the person)"], ["AC-1 stores it"]);

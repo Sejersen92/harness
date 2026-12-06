@@ -5,7 +5,8 @@ import { taskIdsIn } from "./ids.ts";
 interface DecisionItem { text: string; id: string | null; briefPointer: boolean; noCriterion: boolean }
 
 const PD = /^PD([1-9]\d*)(?=[\s:]|$)/;
-const ID = /^(?:C|PD)[1-9]\d*$/;
+/** The ids a criterion's leading group may hold: a criterion C<n> or decision D<n> of the brief, or a plan decision PD<n>. */
+const ID = /^(?:C|D|PD)[1-9]\d*$/;
 
 /**
  * The items of a plan brief's `- Decisions:` list. An item starts at `  - ` (indented deeper than the
