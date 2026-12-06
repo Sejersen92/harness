@@ -1,14 +1,75 @@
 import { existsSync, readFileSync } from "node:fs";
 import { taskIdsIn } from "./ids.ts";
 
+/** One item under a plan brief's `- Decisions:`, its continuation lines joined to it. */
+interface DecisionItem { text: string; id: string | null; briefPointer: boolean; noCriterion: boolean }
+
+const PD = /^PD([1-9]\d*)(?=[\s:]|$)/;
+/** The ids a criterion's leading group may hold: a criterion C<n> or decision D<n> of the brief, or a plan decision PD<n>. */
+const ID = /^(?:C|D|PD)[1-9]\d*$/;
+
 /**
- * Whether a plan's acceptance criteria may start (LN1). A plan made from a programme phase says so in its brief,
- * `- From: PROG-n/PHASE-k`, and then every acceptance criterion of its tasks cites the phase criterion it serves,
- * `AC-1 (C3) …`, so the lineage view links story, criterion, test and code by id rather than by wording. A plan not
- * from a programme isn't checked, and neither is a PLAN.md that isn't there (the intake gate speaks for that).
+ * The items of a plan brief's `- Decisions:` list. An item starts at `  - ` (indented deeper than the
+ * `- Decisions:` line); a non-blank line indented deeper than the item's dash continues it; the list ends at the
+ * first non-blank line indented no deeper than `- Decisions:`, or at a heading. Only lines before the first task
+ * heading are read: the Decisions belong to the brief.
  */
-export function citationVerdict(path: string, planId: string): { allowed: boolean; uncited: string[]; detail: string } {
-  const allowed = { allowed: true, uncited: [] as string[], detail: "" };
+function decisionItems(body: string[]): DecisionItem[] {
+  const indent = (l: string): number => l.match(/^\s*/)?.[0].length ?? 0;
+  const items: { text: string[] }[] = [];
+  let listIndent = -1;
+  let itemIndent = -1;
+  for (const line of body) {
+    if (/^#{1,6}\s/.test(line)) { if (listIndent >= 0 || /^###\s+PLAN-/.test(line)) break; continue; }
+    if (listIndent < 0) {
+      if (/^\s*-\s*Decisions:\s*$/.test(line)) listIndent = indent(line);
+      continue;
+    }
+    if (!line.trim()) continue;
+    const at = indent(line);
+    if (at <= listIndent) break;
+    const item = line.match(/^(\s*)-\s+(.*)$/);
+    if (item && (itemIndent < 0 || at <= itemIndent)) {
+      itemIndent = at;
+      items.push({ text: [item[2] ?? ""] });
+    } else items.at(-1)?.text.push(line.trim());
+  }
+  return items.map(({ text }) => {
+    const joined = text.join(" ").trim();
+    const answer = joined.includes(": ") ? joined.slice(joined.indexOf(": ") + 2) : "";
+    return {
+      text: joined,
+      id: joined.match(PD)?.[0] ?? null,
+      briefPointer: /^as in `?briefs\//.test(answer),
+      noCriterion: /\(no criterion\)\.?$/.test(joined),
+    };
+  });
+}
+
+/** The ids in an acceptance criterion's leading group, `(C3, PD1)`; none when there is no group of ids only. */
+function citedIds(rest: string): string[] {
+  const group = rest.match(/^\(([^)]*)\)/)?.[1];
+  if (group === undefined) return [];
+  const ids = group.split(",").map((s) => s.trim());
+  return ids.length && ids.every((id) => ID.test(id)) ? ids : [];
+}
+
+/**
+ * Whether a plan's agents may start, by what its brief's Decisions and its tasks' acceptance criteria cite.
+ *
+ * - Every plan (PD-J): each Decisions item starts with its id, `PD1 <question>: <answer> (…)`, numbered within the
+ *   plan, and each id is cited by an acceptance criterion it shapes, `AC-2 (C3, PD1) …`, unless its item ends with
+ *   `(no criterion)`. An item that only points to the brief (its answer starts with ``as in `briefs/``) needs no
+ *   id and isn't checked. Refused: an item with no id, an id given twice, an id no criterion cites, and a criterion
+ *   citing an id the Decisions don't have.
+ * - A plan made from a programme phase (LN1) says so in its brief, `- From: PROG-n/PHASE-k`, and then every
+ *   acceptance criterion cites the phase criterion it serves, `AC-1 (C3) …`, PD ids allowed beside it.
+ *
+ * A PLAN.md that isn't there, or has no section for the plan, isn't checked (the intake gate speaks for that).
+ * `detail` holds one line per problem, each saying what to do about it.
+ */
+export function citationVerdict(path: string, planId: string): { allowed: boolean; uncited: string[]; problems: string[]; detail: string } {
+  const allowed = { allowed: true, uncited: [] as string[], problems: [] as string[], detail: "" };
   if (!existsSync(path)) return allowed;
   const lines = readFileSync(path, "utf8").replace(/\r\n/g, "\n").split("\n");
   const start = lines.findIndex((l) => new RegExp(`^##\\s+${planId}\\b(?!\\.)`).test(l));
@@ -17,23 +78,53 @@ export function citationVerdict(path: string, planId: string): { allowed: boolea
   const body = lines.slice(start + 1, end < 0 ? undefined : end);
 
   const from = body.find((l) => /^\s*-\s*From:\s*PROG-\d+\/PHASE-\d+/.test(l))?.match(/PROG-\d+\/PHASE-\d+/)?.[0];
-  if (!from) return allowed;
 
   const uncited: string[] = [];
+  const cites = new Map<string, string[]>();
   let task: string | null = null;
   for (const line of body) {
     const heading = line.match(/^###\s+(PLAN-\d+(?:\.\d+)+)\b/);
     if (heading) { task = heading[1] ?? null; continue; }
     const ac = line.match(/^\s+-\s+(AC-\d+)\b\s*(.*)$/);
     if (!ac || !task) continue;
-    if (!/^\(\s*C[1-9]\d*(?:\s*,\s*C[1-9]\d*)*\s*\)/.test(ac[2] ?? "")) uncited.push(`${task}/${ac[1]}`);
+    const where = `${task}/${ac[1]}`;
+    const ids = citedIds(ac[2] ?? "");
+    if (from && !ids.some((id) => id.startsWith("C"))) uncited.push(where);
+    for (const id of ids.filter((i) => i.startsWith("PD"))) cites.set(id, [...(cites.get(id) ?? []), where]);
   }
-  if (uncited.length === 0) return allowed;
-  return {
-    allowed: false,
-    uncited,
-    detail: `${planId} comes from ${from}, so each acceptance criterion cites the phase criterion it serves, as AC-k (C<n>). These don't: ${uncited.join(", ")}`,
+
+  const problems: string[] = [];
+  if (from && uncited.length) {
+    problems.push(`${planId} comes from ${from}, so each acceptance criterion cites the phase criterion it serves, as AC-k (C<n>). These don't: ${uncited.join(", ")}. Add the citations in PLAN.md, or ask the person if an acceptance criterion serves no criterion of the phase.`);
+  }
+
+  const items = decisionItems(body);
+  const question = (text: string): string => {
+    const q = text.includes(": ") ? text.slice(0, text.indexOf(": ")) : text;
+    return `"${q.length > 60 ? `${q.slice(0, 57)}...` : q}"`;
   };
+  const noId = items.filter((i) => !i.id && !i.briefPointer);
+  if (noId.length) {
+    problems.push(`${planId}'s Decisions has items with no PD id: ${noId.map((i) => question(i.text)).join(", ")}. Add the next free PD<n> at the start of each item in PLAN.md, or ask the person if one isn't a decision of this plan.`);
+  }
+  const counts = new Map<string, number>();
+  for (const i of items) if (i.id) counts.set(i.id, (counts.get(i.id) ?? 0) + 1);
+  const twice = [...counts].filter(([, n]) => n > 1).map(([id]) => id);
+  if (twice.length) {
+    problems.push(`${planId}'s Decisions gives ${twice.join(", ")} more than once. Add a new PD number for each decision that has none of its own in PLAN.md (never renumber one a criterion cites), or ask the person which decision the id belongs to.`);
+  }
+  const unshaped = [...new Set(items.filter((i) => i.id && !i.briefPointer && !i.noCriterion && !cites.has(i.id)).map((i) => i.id as string))];
+  if (unshaped.length) {
+    problems.push(`No acceptance criterion of ${planId} cites ${unshaped.join(", ")}. Add each to the criteria it shapes, as AC-k (PD<n>), or add (no criterion) to the end of its item, in PLAN.md, or ask the person which criteria it shapes.`);
+  }
+  const known = new Set(counts.keys());
+  const unknown = [...cites].filter(([id]) => !known.has(id)).flatMap(([id, at]) => at.map((w) => `${w} (${id})`));
+  if (unknown.length) {
+    problems.push(`These acceptance criteria cite a PD id ${planId}'s Decisions doesn't have: ${unknown.join(", ")}. Add the decision in PLAN.md, or correct the citation, or ask the person which decision the criterion means.`);
+  }
+
+  if (problems.length === 0) return allowed;
+  return { allowed: false, uncited, problems, detail: problems.join("\n") };
 }
 
 /** What the routing log takes from a task's PLAN.md section. */

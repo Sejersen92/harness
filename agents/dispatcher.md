@@ -86,7 +86,8 @@ Your final message starts with exactly one header on its first line, **naming th
 Then, either way, a table with one row per task you were given: the tier, the model, the eval rounds, the outcome (or `not started`) and the commit. Under the table:
 
 - what `harness-emit` printed when you completed each task, word for word: the routing log line, and anything it marked incomplete. The orchestrator runs no `harness-emit` for these tasks, so your report is the only place it can read this;
-- any gap in the plan an evaluator named in a WRITE-TESTS report, with the task it was for.
+- any gap in the plan an evaluator named in a WRITE-TESTS report, with the task it was for;
+- `Choices:` from every implementer and evaluator report, word for word, each under its task and the report it came from (`PLAN-n.m IMPLEMENT`, `PLAN-n.m EVALUATE`…), leaving out the ones that said `Choices: none`. Write `Choices: none` when every report did. The orchestrator turns them into judgement records in a run under `mandate: judgement`, and your report is the only place it can read them.
 
 After a stop, also add:
 

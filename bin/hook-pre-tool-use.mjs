@@ -7670,8 +7670,50 @@ var plansIn = (prompt) => {
 
 // src/lib/plan.ts
 import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
+var PD = /^PD([1-9]\d*)(?=[\s:]|$)/;
+var ID = /^(?:C|D|PD)[1-9]\d*$/;
+function decisionItems(body) {
+  const indent = (l) => l.match(/^\s*/)?.[0].length ?? 0;
+  const items = [];
+  let listIndent = -1;
+  let itemIndent = -1;
+  for (const line of body) {
+    if (/^#{1,6}\s/.test(line)) {
+      if (listIndent >= 0 || /^###\s+PLAN-/.test(line)) break;
+      continue;
+    }
+    if (listIndent < 0) {
+      if (/^\s*-\s*Decisions:\s*$/.test(line)) listIndent = indent(line);
+      continue;
+    }
+    if (!line.trim()) continue;
+    const at = indent(line);
+    if (at <= listIndent) break;
+    const item = line.match(/^(\s*)-\s+(.*)$/);
+    if (item && (itemIndent < 0 || at <= itemIndent)) {
+      itemIndent = at;
+      items.push({ text: [item[2] ?? ""] });
+    } else items.at(-1)?.text.push(line.trim());
+  }
+  return items.map(({ text }) => {
+    const joined = text.join(" ").trim();
+    const answer = joined.includes(": ") ? joined.slice(joined.indexOf(": ") + 2) : "";
+    return {
+      text: joined,
+      id: joined.match(PD)?.[0] ?? null,
+      briefPointer: /^as in `?briefs\//.test(answer),
+      noCriterion: /\(no criterion\)\.?$/.test(joined)
+    };
+  });
+}
+function citedIds(rest) {
+  const group = rest.match(/^\(([^)]*)\)/)?.[1];
+  if (group === void 0) return [];
+  const ids = group.split(",").map((s) => s.trim());
+  return ids.length && ids.every((id) => ID.test(id)) ? ids : [];
+}
 function citationVerdict(path, planId) {
-  const allowed = { allowed: true, uncited: [], detail: "" };
+  const allowed = { allowed: true, uncited: [], problems: [], detail: "" };
   if (!existsSync3(path)) return allowed;
   const lines = readFileSync3(path, "utf8").replace(/\r\n/g, "\n").split("\n");
   const start = lines.findIndex((l) => new RegExp(`^##\\s+${planId}\\b(?!\\.)`).test(l));
@@ -7679,8 +7721,8 @@ function citationVerdict(path, planId) {
   const end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
   const body = lines.slice(start + 1, end < 0 ? void 0 : end);
   const from = body.find((l) => /^\s*-\s*From:\s*PROG-\d+\/PHASE-\d+/.test(l))?.match(/PROG-\d+\/PHASE-\d+/)?.[0];
-  if (!from) return allowed;
   const uncited = [];
+  const cites = /* @__PURE__ */ new Map();
   let task = null;
   for (const line of body) {
     const heading = line.match(/^###\s+(PLAN-\d+(?:\.\d+)+)\b/);
@@ -7690,14 +7732,41 @@ function citationVerdict(path, planId) {
     }
     const ac = line.match(/^\s+-\s+(AC-\d+)\b\s*(.*)$/);
     if (!ac || !task) continue;
-    if (!/^\(\s*C[1-9]\d*(?:\s*,\s*C[1-9]\d*)*\s*\)/.test(ac[2] ?? "")) uncited.push(`${task}/${ac[1]}`);
+    const where = `${task}/${ac[1]}`;
+    const ids = citedIds(ac[2] ?? "");
+    if (from && !ids.some((id) => id.startsWith("C"))) uncited.push(where);
+    for (const id of ids.filter((i) => i.startsWith("PD"))) cites.set(id, [...cites.get(id) ?? [], where]);
   }
-  if (uncited.length === 0) return allowed;
-  return {
-    allowed: false,
-    uncited,
-    detail: `${planId} comes from ${from}, so each acceptance criterion cites the phase criterion it serves, as AC-k (C<n>). These don't: ${uncited.join(", ")}`
+  const problems = [];
+  if (from && uncited.length) {
+    problems.push(`${planId} comes from ${from}, so each acceptance criterion cites the phase criterion it serves, as AC-k (C<n>). These don't: ${uncited.join(", ")}. Add the citations in PLAN.md, or ask the person if an acceptance criterion serves no criterion of the phase.`);
+  }
+  const items = decisionItems(body);
+  const question = (text) => {
+    const q = text.includes(": ") ? text.slice(0, text.indexOf(": ")) : text;
+    return `"${q.length > 60 ? `${q.slice(0, 57)}...` : q}"`;
   };
+  const noId = items.filter((i) => !i.id && !i.briefPointer);
+  if (noId.length) {
+    problems.push(`${planId}'s Decisions has items with no PD id: ${noId.map((i) => question(i.text)).join(", ")}. Add the next free PD<n> at the start of each item in PLAN.md, or ask the person if one isn't a decision of this plan.`);
+  }
+  const counts = /* @__PURE__ */ new Map();
+  for (const i of items) if (i.id) counts.set(i.id, (counts.get(i.id) ?? 0) + 1);
+  const twice = [...counts].filter(([, n]) => n > 1).map(([id]) => id);
+  if (twice.length) {
+    problems.push(`${planId}'s Decisions gives ${twice.join(", ")} more than once. Add a new PD number for each decision that has none of its own in PLAN.md (never renumber one a criterion cites), or ask the person which decision the id belongs to.`);
+  }
+  const unshaped = [...new Set(items.filter((i) => i.id && !i.briefPointer && !i.noCriterion && !cites.has(i.id)).map((i) => i.id))];
+  if (unshaped.length) {
+    problems.push(`No acceptance criterion of ${planId} cites ${unshaped.join(", ")}. Add each to the criteria it shapes, as AC-k (PD<n>), or add (no criterion) to the end of its item, in PLAN.md, or ask the person which criteria it shapes.`);
+  }
+  const known = new Set(counts.keys());
+  const unknown = [...cites].filter(([id]) => !known.has(id)).flatMap(([id, at]) => at.map((w) => `${w} (${id})`));
+  if (unknown.length) {
+    problems.push(`These acceptance criteria cite a PD id ${planId}'s Decisions doesn't have: ${unknown.join(", ")}. Add the decision in PLAN.md, or correct the citation, or ask the person which decision the criterion means.`);
+  }
+  if (problems.length === 0) return allowed;
+  return { allowed: false, uncited, problems, detail: problems.join("\n") };
 }
 
 // src/lib/push.ts
@@ -8019,7 +8088,7 @@ if (harnessDispatch) {
     const verdict2 = intakeVerdict(plan, config.intakeMaxAmbiguity, events);
     if (!verdict2.allowed) deny(`harness: intake gate: ${verdict2.detail}.`);
     const cited = citationVerdict(config.layout.planPath, plan);
-    if (!cited.allowed) deny(`harness: intake gate: ${cited.detail}. Add the citations in PLAN.md, or ask the person if an acceptance criterion serves no criterion of the phase.`);
+    if (!cited.allowed) deny(`harness: intake gate: ${cited.detail}`);
   }
   process.exit(0);
 }

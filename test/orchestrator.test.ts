@@ -252,11 +252,11 @@ test("the PROGRAMME-n.md template carries what the coverage check reads for a bu
   assert.match(template, /^- S\d+: /m, "Not doing shows no story line");
 });
 
-test("the plugin's version is the one that brings the decision mandate (MD-H)", () => {
+test("the plugin's version is the one that brings plan-decision ids and judgement records (PD-J)", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const plugin = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8"));
-  assert.equal(pkg.version, "0.22.0");
-  assert.equal(plugin.version, "0.22.0");
+  assert.equal(pkg.version, "0.23.0");
+  assert.equal(plugin.version, "0.23.0");
 });
 
 test("a task's scope includes its wiring: implementers change it without escalating, the evaluator accepts it (H12)", () => {
@@ -387,4 +387,100 @@ test("MD-H D3: a mandate decision is provisional and recorded like a standing ap
   assert.match(rule, /In your report \(step 6\), list each mandate decision/);
   // A mandate decision is a decision, not a wait: it must never read as a hand-back to PU.
   assert.doesNotMatch(rule, /"reason":"handback: /);
+});
+
+// ---- PD-J: plan decisions with ids that criteria cite (H1), judgement records under mandate: judgement (H2) ----
+
+const orchestratorText = (): string => readFileSync(join(root, "agents/orchestrator.md"), "utf8").replace(/\r\n/g, "\n");
+const between = (text: string, from: string, to: string): string => text.split(from)[1]?.split(to)[0] ?? "";
+
+test("PD-J H1: the brief template writes every decision with its PD id, and one shaping no criterion marked so", () => {
+  const brief = between(orchestratorText(), "## PLAN.md brief template", "## PLAN.md task template");
+  assert.match(brief, /^ {2}- PD1 <question>: <the answer> \(the person \| handed to the orchestrator: <what was chosen>\)$/m);
+  assert.match(brief, /^ {2}- PD2 <question>: <the answer> \([^\n]*\) \(no criterion\)$/m);
+  assert.doesNotMatch(brief, /^ {2}- <question>: /m, "a decision item without an id is left in the template");
+});
+
+test("PD-J H1: decisions are numbered in order, new ones take the next free number, none is renumbered; brief pointers excepted", () => {
+  const intake = between(orchestratorText(), "0. **Intake", "1. **Plan.**");
+  assert.match(intake, /\*\*Every decision has an id\*\*: its item starts with `PD1`, `PD2`… in order within the plan/);
+  assert.match(intake, /takes the next free number: numbers are never reused or renumbered/);
+  assert.match(intake, /ends its item with ` \(no criterion\)`/);
+  assert.match(intake, /answer starts with ``as in `briefs\/`` \(or `as in briefs\/`\): it gets no id and nothing cites it/);
+});
+
+test("PD-J H1: every plan's acceptance criteria cite the decisions that shape them, beside any C ids, and the gate says so", () => {
+  const text = orchestratorText();
+  const plan = between(text, "1. **Plan.**", "2. **Score**");
+  assert.match(plan, /\*\*Every acceptance criterion cites the plan decisions that shape it\*\*/);
+  assert.match(plan, /`AC-4 \(PD2\) …`, or `AC-2 \(C3, PD1\) …`/);
+  assert.match(plan, /cited by at least one acceptance criterion of the plan's tasks, or its item ends with `\(no criterion\)`/);
+  assert.match(plan, /The intake gate refuses to start any agent on a plan while a Decisions item has no `PD<n>`/);
+  assert.match(between(text, "## Planning a series", "## SERIES-n.md template"), /`AC-2 \(C3, PD1\) …`/, "the programme-phase citation rule shows PD ids beside C ids");
+  const task = between(text, "## PLAN.md task template", "Prefer the cheapest tier");
+  assert.match(task, /^ {2}- AC-1 \(PD1\) <observable, testable statement>$/m);
+  assert.match(task, /`\(C3, PD1\)`/);
+});
+
+test("PD-J H1: a decision added at a stop or from a person's DECISION takes the next free PD id and is cited", () => {
+  const text = orchestratorText();
+  assert.match(between(text, "5. **When it returns `ESCALATE: PLAN-n`**", "6. **Report**"), /a new item in the brief's Decisions with the next free `PD<n>`, cited by the acceptance criteria it changes \(or marked `\(no criterion\)`\)/);
+  assert.match(between(text, "### A person's decision", "### HANDBACK.md template"), /with the next free `PD<n>` and cited by the acceptance criteria it shapes \(or marked `\(no criterion\)`\)/);
+});
+
+function judgementRule(): string {
+  return between(orchestratorText(), "- **Judgement records: ", "- **Hand back** like this");
+}
+
+test("PD-J H2: under mandate judgement every unsettled choice is recorded with the fixed decided: judgement: prefix", () => {
+  const rule = judgementRule();
+  assert.ok(rule.length > 0, "no judgement-record rule in the unattended section");
+  assert.match(rule, /^under `mandate: judgement`, every choice nobody settled is on the record, stop or not\.\*\*/);
+  assert.match(rule, /harness-emit human\.intervention --task PLAN-n\.m --data '\{"reason":"decided: judgement: <the choice, short>"\}'/);
+  // PU classifies by prefix: a judgement record must never read as a mandate decision, a standing approval or a hand-back.
+  const prefix = "decided: judgement: ";
+  for (const other of ["decided: mandate ", "decided: standing approval:", "handback: "]) {
+    assert.ok(!prefix.startsWith(other) && !other.startsWith(prefix), `${prefix} overlaps ${other}`);
+  }
+  assert.match(rule, /never with `decided: mandate ` or `decided: standing approval: `/);
+  assert.doesNotMatch(rule, /"reason":"handback: /);
+});
+
+test("PD-J H2: the judgement record is a JUDGEMENT file in the HANDBACK shape, with what was open and a reason", () => {
+  const text = orchestratorText();
+  assert.match(judgementRule(), /`<home>\/handback\/PLAN-n\.m\/JUDGEMENT-<UTC yyyyMMddTHHmmssZ>\.md`, one file per choice/);
+  const template = between(text, "### JUDGEMENT template", "## Shell commands");
+  assert.match(template, /^# JUDGEMENT: PLAN-n\.m — <the choice, in a few words>$/m);
+  const headings = template.match(/^#{2,3} .+$/gm) ?? [];
+  assert.deepEqual(headings, ["## What was open", "## Evidence", "## Question", "### Options", "## Reason"]);
+  assert.match(template, /the file, the criterion as PLAN-n\.m\/AC-k, the test/);
+  assert.match(template, /^- \(a\) .*\(recommended\) \(taken: judgement\)$/m);
+});
+
+test("PD-J H2: a judgement record is not a stop, is outside the budget, and never covers a hard stop", () => {
+  const rule = judgementRule();
+  assert.match(rule, /\*\*A judgement record is not a stop\.\*\* It doesn't count toward the mandate's budget \(5 a run, 2 a task\)/);
+  assert.match(rule, /the run goes on/);
+  assert.match(rule, /A choice that falls on the hard-stop list above \(security, scope, acceptance criteria, guarded changes, a contract or data change, a fact only the person has, anything the brief says to hand back\) is never a judgement record: it is a stop/);
+  assert.match(rule, /Under any other mandate, or none, write no judgement records and record no `decided: judgement: ` event/);
+});
+
+test("PD-J H2: the report lists each judgement record like the mandate decisions", () => {
+  const text = orchestratorText();
+  assert.match(judgementRule(), /In your report \(step 6\), list each judgement record as you list the mandate decisions: the task, the choice, the option taken, and the record's path/);
+  assert.match(between(text, "6. **Report**", "## Planning a series"), /under `mandate: judgement`, list every judgement record/);
+});
+
+test("PD-J H2: implementers and the evaluator end every report with Choices:, and the dispatcher passes them on", () => {
+  for (const name of ["impl-t1", "impl-t2", "impl-t3", "impl-t4", "evaluator"]) {
+    const text = readFileSync(join(root, "agents", `${name}.md`), "utf8").replace(/\r\n/g, "\n");
+    assert.match(text, /\*\*End every report with `Choices:`\*\*, after everything else/, `${name} doesn't ask for Choices:`);
+    assert.match(text, /the options you saw, the one you took, and why\. Write `Choices: none` when there were none\./, name);
+    assert.match(text, /in a run under `mandate: judgement`, each becomes a judgement record/, name);
+    assert.ok(text.indexOf("`Choices:`") < text.lastIndexOf("Nothing comes before") || name === "evaluator", `${name}: Choices sits with the report format`);
+  }
+  const dispatcher = readFileSync(join(root, "agents/dispatcher.md"), "utf8").replace(/\r\n/g, "\n");
+  const report = between(dispatcher, "## Your report", "## Recording events");
+  assert.match(report, /`Choices:` from every implementer and evaluator report, word for word, each under its task/);
+  assert.match(judgementRule(), /under `Choices:` \(the dispatcher passes them on in its report\)/);
 });

@@ -14,7 +14,8 @@
 // - read-only-review: the security reviewer (harness:security-reviewer, H10) writes its review file in the
 //   reviews folder and nothing else, and runs only the git subcommands that read.
 // - intake-gate: no Harness agent (harness:*) is dispatched for a plan until the plan's brief has passed
-//   intake (lib/intake.ts, H4).
+//   intake (lib/intake.ts, H4), nor while its decisions and acceptance criteria don't cite each other as they
+//   must (lib/plan.ts: PD ids for every plan, PD-J; phase criteria for a programme plan, LN1).
 //
 // A deny is a JSON permissionDecision, never exit 1, which Claude Code treats as a non-blocking error
 // and lets the call through (S8). Anything this script can't decide, it allows: an unreadable input
@@ -100,7 +101,7 @@ if (harnessDispatch) {
     const verdict = intakeVerdict(plan, config.intakeMaxAmbiguity, events);
     if (!verdict.allowed) deny(`harness: intake gate: ${verdict.detail}.`);
     const cited = citationVerdict(config.layout.planPath, plan);
-    if (!cited.allowed) deny(`harness: intake gate: ${cited.detail}. Add the citations in PLAN.md, or ask the person if an acceptance criterion serves no criterion of the phase.`);
+    if (!cited.allowed) deny(`harness: intake gate: ${cited.detail}`);
   }
   process.exit(0);
 }
