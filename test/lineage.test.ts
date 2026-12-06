@@ -270,9 +270,121 @@ test("LN1 C9: the gate refuses an agent for a programme plan with uncited criter
   assert.doesNotMatch(dispatch(), /"permissionDecision":\s*"deny"/);
 });
 
+// --- PD-J H1: plan decisions have ids, criteria cite them, the intake gate enforces it ---------------------------
+
+/** A plan with the given Decisions lines (written as they stand, indentation included) and its tasks' criteria. */
+const pdPlan = (dir: string, decisions: string[], acs: string[], from: string | null = null): string => {
+  const path = join(dir, "PLAN.md");
+  writeFileSync(path, [
+    "## PLAN-8 — Decisions", "", "### Brief", "- Goal: g", ...(from ? [`- From: ${from}`] : []), "- Boundaries:", "  - In scope: src",
+    ...(decisions.length ? ["- Decisions:", ...decisions] : []), "- Intake: ambiguity 0 after 1 round", "",
+    "### PLAN-8.1 — One", "- Acceptance criteria:", ...acs.map((a) => `  - ${a}`), "",
+    "## PLAN-9 — Other", "", "### Brief", "- Decisions:", "  - Unnumbered: in another plan (the person)", "",
+  ].join("\n"));
+  return path;
+};
+
+test("PD-J H1: a plan whose decisions have ids and are each cited, or marked (no criterion), is allowed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const ok = citationVerdict(pdPlan(dir, [
+    "  - PD1 Which store: Cosmos (the person)",
+    "  - PD2 Pull requests: one plan, one PR (the person) (no criterion)",
+    "  - PD3 Field name: `createdUtc` (handed to the orchestrator: createdUtc)",
+  ], ["AC-1 (PD1) stores it", "AC-2 (PD1, PD3) names it", "AC-3 no decision shapes this"]), "PLAN-8");
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.allowed, true);
+  assert.equal(citationVerdict(pdPlan(dir, [], ["AC-1 nothing to cite"]), "PLAN-8").allowed, true, "a plan with no Decisions has nothing to cite");
+});
+
+test("PD-J H1: an item that only points to the brief needs no id and no citation", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const v = citationVerdict(pdPlan(dir, [
+    "  - Steering: as in `briefs/EV-W.md` (the person)",
+    "  - Ordering: as in briefs/EV-W.md, W4 (the person)",
+    "  - PD1 Which store: Cosmos (the person)",
+  ], ["AC-1 (PD1) stores it"]), "PLAN-8");
+  assert.deepEqual(v.problems, []);
+});
+
+test("PD-J H1: a decision over several lines is one item, read to its end", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const plan = pdPlan(dir, [
+    "  - PD1 Which store, and how its",
+    "    partition key is chosen: Cosmos, keyed by tenant (the person)",
+    "    - a note under it, not a decision",
+    "  - PD2 Pull requests: one plan,",
+    "    one PR (the person)",
+    "    (no criterion)",
+  ], ["AC-1 (PD1) stores it"]);
+  assert.deepEqual(citationVerdict(plan, "PLAN-8").problems, [], "PD2's (no criterion) is on its last line; the sub-bullet under PD1 continues PD1, not a new item");
+});
+
+test("PD-J H1: the gate refuses a decision with no PD id", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const v = citationVerdict(pdPlan(dir, ["  - PD1 Which store: Cosmos (the person)", "  - Field name: createdUtc (the person)"], ["AC-1 (PD1) stores it"]), "PLAN-8");
+  assert.equal(v.allowed, false);
+  assert.equal(v.problems.length, 1);
+  assert.match(v.detail, /^PLAN-8's Decisions has items with no PD id: "Field name"\. Add the next free PD<n> at the start of each item in PLAN\.md, or ask the person/);
+});
+
+test("PD-J H1: the gate refuses an id given twice", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const v = citationVerdict(pdPlan(dir, ["  - PD1 Which store: Cosmos (the person)", "  - PD1 Field name: createdUtc (the person)"], ["AC-1 (PD1) stores it"]), "PLAN-8");
+  assert.equal(v.allowed, false);
+  assert.match(v.detail, /^PLAN-8's Decisions gives PD1 more than once\. Add a new PD number .* in PLAN\.md .*, or ask the person/);
+});
+
+test("PD-J H1: the gate refuses a decision no criterion cites, unless it is marked (no criterion)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const v = citationVerdict(pdPlan(dir, ["  - PD1 Which store: Cosmos (the person)", "  - PD2 Field name: createdUtc (the person)"], ["AC-1 (PD1) stores it"]), "PLAN-8");
+  assert.equal(v.allowed, false);
+  assert.match(v.detail, /^No acceptance criterion of PLAN-8 cites PD2\. Add each to the criteria it shapes, as AC-k \(PD<n>\), or add \(no criterion\) to the end of its item, in PLAN\.md, or ask the person/);
+  const marked = pdPlan(dir, ["  - PD1 Which store: Cosmos (the person)", "  - PD2 Field name: createdUtc (the person) (no criterion)"], ["AC-1 (PD1) stores it"]);
+  assert.equal(citationVerdict(marked, "PLAN-8").allowed, true);
+});
+
+test("PD-J H1: the gate refuses a criterion citing a PD id the Decisions don't have", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const v = citationVerdict(pdPlan(dir, ["  - PD1 Which store: Cosmos (the person)"], ["AC-1 (PD1) stores it", "AC-2 (PD4) names it"]), "PLAN-8");
+  assert.equal(v.allowed, false);
+  assert.match(v.detail, /^These acceptance criteria cite a PD id PLAN-8's Decisions doesn't have: PLAN-8\.1\/AC-2 \(PD4\)\. Add the decision in PLAN\.md, or correct the citation, or ask the person/);
+});
+
+test("PD-J H1: every problem gets its own detail line", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const v = citationVerdict(pdPlan(dir, ["  - PD1 A: a (the person)", "  - PD1 B: b (the person)", "  - C: c (the person)", "  - PD2 D: d (the person)"], ["AC-1 (PD1, PD7) x"]), "PLAN-8");
+  assert.equal(v.problems.length, 4);
+  assert.equal(v.detail.split("\n").length, 4);
+});
+
+test("PD-J H1: a programme plan accepts PD ids beside its phase criteria, and still needs a C id", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-pdj-"));
+  const decisions = ["  - PD1 Which store: Cosmos (the person)"];
+  assert.deepEqual(citationVerdict(pdPlan(dir, decisions, ["AC-1 (C3, PD1) stores it", "AC-2 (C3) more"], "PROG-6/PHASE-0"), "PLAN-8").problems, []);
+  const onlyPd = citationVerdict(pdPlan(dir, decisions, ["AC-1 (PD1) stores it"], "PROG-6/PHASE-0"), "PLAN-8");
+  assert.equal(onlyPd.allowed, false);
+  assert.deepEqual(onlyPd.uncited, ["PLAN-8.1/AC-1"], "a PD id alone cites no phase criterion");
+});
+
+test("PD-J H1: the hook refuses an agent on a plan with an unnumbered decision, and lets it through once it is numbered and cited", () => {
+  const dir = makeRepo();
+  const plan = pdPlan(dir, ["  - Which store: Cosmos (the person)"], ["AC-1 stores it"]);
+  emit(dir, "plan.intake", "--plan", "PLAN-8", "--data", JSON.stringify({ round: 1, ambiguity: 0, max_ambiguity: 0, questions: 0, settled: true }));
+  const dispatch = (): string => spawnSync("node", [join(root, "bin", "hook-pre-tool-use.mjs")], {
+    cwd: dir, env: env(dir), encoding: "utf8",
+    input: JSON.stringify({ session_id: SESSION, tool_name: "Agent", tool_input: { subagent_type: "harness:dispatcher", prompt: "DISPATCH: PLAN-8", description: "d" } }),
+  }).stdout;
+  const refused = dispatch();
+  assert.match(refused, /"permissionDecision":\s*"deny"/);
+  assert.match(refused, /harness: intake gate: PLAN-8's Decisions has items with no PD id/);
+
+  writeFileSync(plan, readFileSync(plan, "utf8").replace("  - Which store", "  - PD1 Which store").replace("AC-1 stores it", "AC-1 (PD1) stores it"));
+  assert.doesNotMatch(dispatch(), /"permissionDecision":\s*"deny"/);
+});
+
 // --- C10 -------------------------------------------------------------------------------------------------------
 
-test("LN1 C10: the plugin is 0.22.0 everywhere it says its version", () => {
-  for (const file of ["package.json", ".claude-plugin/plugin.json"]) assert.equal(JSON.parse(text(file)).version, "0.22.0", file);
-  assert.equal(JSON.parse(text("package-lock.json")).version, "0.22.0", "package-lock.json");
+test("LN1 C10: the plugin is 0.23.0 everywhere it says its version", () => {
+  for (const file of ["package.json", ".claude-plugin/plugin.json"]) assert.equal(JSON.parse(text(file)).version, "0.23.0", file);
+  assert.equal(JSON.parse(text("package-lock.json")).version, "0.23.0", "package-lock.json");
 });

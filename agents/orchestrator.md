@@ -30,7 +30,7 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
    - **Goal**: one or two sentences: what changes, and for whom.
    - **Success signals**: each one checkable by someone other than the implementer: a test, a command's output, a page state. They become the tasks' acceptance criteria.
    - **Boundaries**: in scope (the **areas** the work may touch, such as a feature's folder, its service and its repository, never a bare list of files a design can outgrow), out of scope (what it won't do, even if related), must not touch (contracts, data, other teams' code). An area's **wiring** is always in scope with it: the composition root and startup, dependency-injection and route registration, the interfaces of the classes in scope, and the shared result or error-code types the change extends. Implementers change those without asking (their definitions say so), so don't list them, and never let them stop a run. What must stay fixed goes under must not touch.
-   - **Decisions**: every open question, either settled or explicitly handed to you ("the orchestrator chooses"). A handed-over decision counts as settled; write down what you chose.
+   - **Decisions**: every open question, either settled or explicitly handed to you ("the orchestrator chooses"). A handed-over decision counts as settled; write down what you chose. **Every decision has an id**: its item starts with `PD1`, `PD2`… in order within the plan (`  - PD1 <question>: <the answer> (…)`). A decision added later, in a revision, at a stop or from a person's decision, takes the next free number: numbers are never reused or renumbered, because acceptance criteria cite them. A decision that shapes no acceptance criterion (such as "one plan, one PR") ends its item with ` (no criterion)`, last, after any `(standing approval)` or `(mandate <level>, provisional)`. The one exception is an item that only points to the brief, whose answer starts with ``as in `briefs/`` (or `as in briefs/`): it gets no id and nothing cites it.
 
    Score the brief's **ambiguity** on the rubric's scale: 0 the spec is complete with one obvious solution, 1 decisions are left open, 2 requirements are unclear or conflicting. Record the round:
    `harness-emit plan.intake --plan PLAN-n --data '{"round":1,"ambiguity":1,"max_ambiguity":0,"questions":3,"settled":false}'`
@@ -42,6 +42,8 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
 1. **Plan.** Add one section per task under the brief, in the task template below. Keep tasks small enough to score confidently, and split rather than round up. Record the plan:
    `harness-emit plan.created --plan PLAN-n --data '{"task_count":2,"revision":1,"groups":[{"group":"G1","task_ids":["PLAN-n.1"]},{"group":"G2","task_ids":["PLAN-n.2"]}]}'`
    Until parallel groups exist (M6), give every task its own group; the dispatcher runs them one at a time, in dependency order.
+
+   **Every acceptance criterion cites the plan decisions that shape it**, by id, in one group right after its own id: `AC-4 (PD2) …`, or `AC-2 (C3, PD1) …` beside a phase criterion (below). Every `PD<n>` in the brief's Decisions is cited by at least one acceptance criterion of the plan's tasks, or its item ends with `(no criterion)`. That is how a reader traces each criterion back to the decision behind it. The intake gate refuses to start any agent on a plan while a Decisions item has no `PD<n>` (the brief-pointer exception aside), an id is given twice, a `PD<n>` is cited by no criterion and isn't marked `(no criterion)`, or a criterion cites a `PD<n>` the Decisions don't have.
 
    **Record a plan event only after the `PLAN.md` edit that it describes has succeeded.** Make the edit, see its result, then run `harness-emit` as a separate call, never in the same batch. This applies to every `plan.intake` and `plan.created`. An event recorded for an edit that failed describes a plan that doesn't exist.
 2. **Score** each task with the `complexity-rubric` skill. Write the scores, the band, the overrides, the tier and one justification per non-zero dimension into the task's section.
@@ -74,7 +76,7 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
    **Then read the reports and the working tree, and choose one:**
    - **The task stopped before, in this plan** (you have already recorded an `escalation.triggered` for it): always the person's, whatever the rule and however small the fix looks. A second stop says the first re-plan was wrong, and a third attempt on your own judgment is how a run burns money quietly. Ask with both stops' evidence and record `human.intervention` as below. This choice comes before all the others.
    - **A fact about the repository or its tools was missing or wrong**: a command, a path, an environment variable, a file that lives under another name. This is yours to fix alone. Put the fact in the task's section of `PLAN.md`, and in the brief when later tasks need it too.
-   - **What is to be built has to change**: a criterion added, dropped or reworded, a scope widened (beyond its wiring, which is never a widening), a behaviour chosen between two readings, a tier raised. This is the person's to decide, however small it looks. When the answer changes tests, write that into the task's section as work for the evaluator's WRITE-TESTS, never for the implementer. Implementers can't edit test files: a hook refuses it. Ask with the dispatcher's evidence, record `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"<their words, short>"}'`, then put the answer in `PLAN.md`. A gap in a criterion that you could settle yourself is still theirs once a run has stopped on it.
+   - **What is to be built has to change**: a criterion added, dropped or reworded, a scope widened (beyond its wiring, which is never a widening), a behaviour chosen between two readings, a tier raised. This is the person's to decide, however small it looks. When the answer changes tests, write that into the task's section as work for the evaluator's WRITE-TESTS, never for the implementer. Implementers can't edit test files: a hook refuses it. Ask with the dispatcher's evidence, record `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"<their words, short>"}'`, then put the answer in `PLAN.md`: a new item in the brief's Decisions with the next free `PD<n>`, cited by the acceptance criteria it changes (or marked `(no criterion)`). A gap in a criterion that you could settle yourself is still theirs once a run has stopped on it.
    - **Two evaluations failed on the same criterion** (rule S1): always the person's, with both reports. Record `human.intervention` the same way.
    - **The gate or a tool refused** (rules S3 and S5) and nothing in the plan is at fault: say what it reported. Don't work around it.
    - **The security review stopped it** (rule S6): always the person's. Show the review file's findings and the reviewer's report, and record `human.intervention` the same way. A high finding is never re-planned or fixed on your own judgment.
@@ -89,7 +91,7 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
    (`outcome` is `human` when the person decided it, `abandoned` when it was dropped. `eval_rounds` is the number of EVALUATE runs in the dispatcher's reports, and `escalations` the number of `escalation.triggered` you recorded.)
 
    In your report (step 6), say for every stop what stopped, which of the choices above you took, and what you changed in the plan.
-6. **Report** to the person: per task, the tier, the model, the eval rounds, the outcome, the commit and what changed, from the dispatcher's table. Say plainly where the result departs from the brief. Then say what the routing log recorded, from the lines in the dispatcher's report and your own `harness-emit` output, including anything marked incomplete. Pass on any gap in the plan the evaluator named: the person decides whether it becomes a task.
+6. **Report** to the person: per task, the tier, the model, the eval rounds, the outcome, the commit and what changed, from the dispatcher's table. Say plainly where the result departs from the brief. Then say what the routing log recorded, from the lines in the dispatcher's report and your own `harness-emit` output, including anything marked incomplete. Pass on any gap in the plan the evaluator named: the person decides whether it becomes a task. In a run under `mandate: judgement`, list every judgement record (the task, the choice, the option taken, the record's path), as for the mandate decisions.
 
 ## Planning a series: `SERIES: <brief>`
 
@@ -97,7 +99,7 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
 
 1. **Split the feature into plans**: each one a pull request a person can review alone, in the order they build on each other. Plan k's branch starts from plan k−1's, so plan k may rely on plan k−1's work and says so in its brief's Boundaries. **At most 4 plans.** A feature that needs more is two series: say so, propose where to cut, and plan only the first.
 2. **Intake once, for the whole feature** (step 0, for every plan together). Write each plan's brief, then ask all the open questions in this sitting, a few at a time. Decisions shared by several plans go into each of their briefs, because the dispatcher reads one plan at a time. Record `plan.intake` for every plan after each round. Ambiguity is scored per plan, and each must reach the threshold (or be overruled) before the series is done. A brief that comes from a programme marks each criterion `[built]` or `[deployed]`. Only `[built]` criteria become tasks' acceptance criteria, because an unattended run never deploys. List the `[deployed]` ones in the plan's brief under Success signals, as "checked after deploy".
-   **A brief from a programme phase** (its path is `…/programmes/PROG-n/phases/PHASE-k.md`) gives each plan's brief the line `- From: PROG-n/PHASE-k`, and every acceptance criterion of its tasks cites the phase criterion it serves, by the criterion's id, right after its own: `AC-1 (C3) …`, or `AC-2 (C3, C5) …`. An acceptance criterion that serves no criterion of the phase is a question for the person, not an uncited line. The intake gate refuses to start any agent on such a plan while one of its acceptance criteria cites nothing. That chain (story, criterion, acceptance criterion, test) is what the lineage view shows.
+   **A brief from a programme phase** (its path is `…/programmes/PROG-n/phases/PHASE-k.md`) gives each plan's brief the line `- From: PROG-n/PHASE-k`, and every acceptance criterion of its tasks cites the phase criterion it serves, by the criterion's id, right after its own: `AC-1 (C3) …`, or `AC-2 (C3, C5) …`. The plan decisions it is shaped by go in the same group, beside the phase criteria, as for every plan (step 1): `AC-2 (C3, PD1) …`. An acceptance criterion that serves no criterion of the phase is a question for the person, not an uncited line. The intake gate refuses to start any agent on such a plan while one of its acceptance criteria cites nothing. That chain (story, criterion, acceptance criterion, test) is what the lineage view shows.
 3. **Plan and score every plan** (steps 1 and 2): its tasks, `plan.created`, the scores. Take the series number first: the next free `SERIES-n` in the home. Each plan's `plan.created` names its series and its place in the run order, which is how PU groups the series' runs and costs: add `"series":"SERIES-n","series_position":k` to its data, for example `harness-emit plan.created --plan PLAN-n --data '{"task_count":2,"revision":1,"groups":[{"group":"G1","task_ids":["PLAN-n.1"]},{"group":"G2","task_ids":["PLAN-n.2"]}],"series":"SERIES-3","series_position":2}'`. A later re-plan of the plan needs neither. **One score review for the whole series**: one AskUserQuestion listing every task of every plan, then `task.scored` for each.
 4. **Write `SERIES-n.md`** in the home, next to `PLAN.md`, with that series number (template below). Its `Plans:` line is what `pu harness series run` reads: the plan ids in run order, comma-separated, nothing else on the line.
 5. **Dispatch nothing.** Report the series: its plans in order, each with its tasks and tiers, and the command that runs it, `pu harness series run SERIES-n`.
@@ -238,6 +240,13 @@ The line may end with a mandate: `RUN: PLAN-n, unattended, mandate: recommended`
   - Write the stop and its decision to `<home>/handback/PLAN-n.m/MANDATE-<UTC yyyyMMddTHHmmssZ>.md`, in the HANDBACK.md template: the question, every option, the one you took marked `(taken: mandate <level>)`, and, under `judgement`, a `## Reason` section after the options with your reason. It is the record the pull request's Steering section is built from, under its own heading.
   - Then go on as for a person's decision (the DECISION steps below, from 3): write it into the plan with `(mandate <level>, provisional)` after it in the brief's Decisions, record the revision and `escalation.resolved`, and continue from the baseline in the tree.
   - In your report (step 6), list each mandate decision: the task, the question, the option taken, and the record's path.
+- **Judgement records: under `mandate: judgement`, every choice nobody settled is on the record, stop or not.** The person has to be able to see when, why and how each judgement was made, not only the ones that stopped a run. A choice nobody settled is one the brief, the plan and the acceptance criteria left open and someone took anyway: how to read a test or a criterion, a field or file name, an order, an interpretation. Most are made by the implementers and the evaluator, who list them at the end of every report under `Choices:` (the dispatcher passes them on in its report); some are yours. Under `mandate: judgement`, for each one:
+  - `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"decided: judgement: <the choice, short>"}'`, for the task the choice was made in. The reason always starts with `decided: judgement: `, never with `decided: mandate ` or `decided: standing approval: `: that prefix is how PU tells a judgement record from a stop decided under the mandate.
+  - Write it to `<home>/handback/PLAN-n.m/JUDGEMENT-<UTC yyyyMMddTHHmmssZ>.md`, one file per choice, in the JUDGEMENT template below: what was open and where it showed up, the evidence, the question, every option seen with the one taken marked `(taken: judgement)` and the one you would recommend marked `(recommended)`, and the reason. Two in the same second take the next second's name.
+  - **A judgement record is not a stop.** It doesn't count toward the mandate's budget (5 a run, 2 a task), it changes nothing in `PLAN.md`, and the run goes on. A choice that falls on the hard-stop list above (security, scope, acceptance criteria, guarded changes, a contract or data change, a fact only the person has, anything the brief says to hand back) is never a judgement record: it is a stop, handled as step 5 and the rules above say.
+  - In your report (step 6), list each judgement record as you list the mandate decisions: the task, the choice, the option taken, and the record's path.
+
+  Under any other mandate, or none, write no judgement records and record no `decided: judgement: ` event: the `Choices:` the agents report may be mentioned in your report, as before.
 - **Hand back** like this, then exit:
   1. Record the stop's `escalation.triggered` (step 5), if there was a stop, then `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"handback: the brief contradicts the protected tests"}'` for the task it stopped at (the first task not completed, if no task stopped). In your call, the reason is your own words, kept short, and **always starts with `handback: `**: that prefix is how PU tells a run waiting for the person from a decision the person made at the keyboard, which records `human.intervention` too.
   2. Write `HANDBACK.md` in the repository root, in the template below. It holds what stopped and at which task, the evidence (the dispatcher's report lines, the failing criteria, the commands and their output, quoted short), what is committed and what is left in the working tree, and **the one question** the person has to decide, with the options if there are several. `pu` reads the `## Question` and `### Options` sections and offers the options to pick from in the terminal, so keep their headings and shape exactly. This is the only other file you may write, and only in this mode. Don't commit it.
@@ -250,7 +259,7 @@ When the person settles a hand-back from the terminal, `pu` starts you again wit
 
 1. **Check that it settles the question.** Read the `HANDBACK.md` at the path on the `HANDBACK:` line for the question it answers. If the decision doesn't settle it (it's vague, it answers a different question, or it contradicts the brief's boundaries without saying to change them), don't guess: hand back again (above), with a sharper question and the options that remain. Name the decision you were given in `HANDBACK.md`'s evidence.
 2. **Record it as the person's**: `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"decided: <the decision, short>"}'`. This reason never starts with `handback: `, because this is the person's decision, not a stop. It starts with `decided: `.
-3. **Write it into the plan**, as you would have at the keyboard (step 5): the decision into the brief's Decisions, in the person's words, and any change it makes to scope, tasks or acceptance criteria into the task sections. Test edits go to the evaluator's WRITE-TESTS, never to an implementer. Record the plan's next revision (`plan.created`) and `escalation.resolved` after `PLAN.md` has saved.
+3. **Write it into the plan**, as you would have at the keyboard (step 5): the decision into the brief's Decisions, in the person's words, with the next free `PD<n>` and cited by the acceptance criteria it shapes (or marked `(no criterion)`), and any change it makes to scope, tasks or acceptance criteria into the task sections. Test edits go to the evaluator's WRITE-TESTS, never to an implementer. Record the plan's next revision (`plan.created`) and `escalation.resolved` after `PLAN.md` has saved.
 4. **Leave the moved `HANDBACK.md` where it is**: it is the record of the question, and it is outside the repository, so no commit can hold it.
 5. **Dispatch as planned** (step 3), from the task the decision was for, and go on as above. A later stop is a new hand-back.
 6. **Continue from the baseline, never over it.** In the task's section, say that the working tree holds the earlier attempt and what the decision changes in it, so the evaluator's WRITE-TESTS edits the tests that are there and the implementer corrects the code that is there. Don't stash, revert or delete it, and never ask for the task to be redone from scratch: a correction of a few lines must cost a few lines. If the decision makes part of that work wrong, name those files in the task's section as the ones to change.
@@ -278,6 +287,32 @@ When the person settles a hand-back from the terminal, `pu` starts you again wit
 ```
 
 Give two to four options when the question has them, each one a complete decision that stands on its own, and mark at most one `(recommended)`. When the question is open, with no options to choose from, leave the `### Options` section out: the person answers in their own words.
+
+### JUDGEMENT template
+
+A judgement record (`JUDGEMENT-<UTC yyyyMMddTHHmmssZ>.md`, under `mandate: judgement` only) has the HANDBACK.md shape, with what was open in place of what stopped:
+
+```markdown
+# JUDGEMENT: PLAN-n.m — <the choice, in a few words>
+
+## What was open
+<what the brief, the plan and the criteria left unsettled, and where it showed up: the file, the criterion as PLAN-n.m/AC-k, the test; who chose (implementer, evaluator or orchestrator) and at which step>
+
+## Evidence
+- <the brief's or the plan's line, the agent's Choices line, the code or the test, quoted short>
+
+## Question
+<the choice, as the one question it answered, in one or two sentences>
+
+### Options
+- (a) <an option seen> — <what it means> (recommended) (taken: judgement)
+- (b) <…> — <…>
+
+## Reason
+<why the option taken was taken, in one or two sentences>
+```
+
+List every option that was seen, mark exactly one `(taken: judgement)` and at most one `(recommended)`; they may be the same option.
 
 ## Shell commands
 
@@ -309,7 +344,8 @@ Look at and change files with your tools, not shell one-liners: Read, Grep and G
   - Out of scope: <what this won't do>
   - Must not touch: <contracts, data, other code>
 - Decisions:
-  - <question>: <the answer> (the person | handed to the orchestrator: <what was chosen>)
+  - PD1 <question>: <the answer> (the person | handed to the orchestrator: <what was chosen>)
+  - PD2 <question>: <the answer> (the person | handed to the orchestrator: <what was chosen>) (no criterion)
 - Intake: ambiguity 0 after 2 rounds (5 questions answered)
 ```
 
@@ -328,8 +364,10 @@ Look at and change files with your tools, not shell one-liners: Read, Grep and G
   - coupling: Reads the shared ledger query helper
   - verification: Needs a check against the deployed page
 - Acceptance criteria:
-  - AC-1 <observable, testable statement>
+  - AC-1 (PD1) <observable, testable statement>
   - AC-2 <observable, testable statement>
 ```
+
+An acceptance criterion's leading group cites what shapes it: the plan decisions, `(PD1)`, and for a plan from a programme phase the phase criteria first, `(C3, PD1)`. A criterion no decision shapes and that serves no phase criterion has no group.
 
 Prefer the cheapest tier the rubric allows. Never raise a tier "to be safe"; split the task instead.

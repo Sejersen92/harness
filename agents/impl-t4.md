@@ -27,4 +27,6 @@ Your final message starts with exactly one report header on its first line, nami
 - `DONE: PLAN-n.m`, then: what changed, the files touched, and how you checked it.
 - `ESCALATE: PLAN-n.m — <one-line reason>`, then: the trigger, what you tried and how it went, the current failure, the assumption that no longer holds, the files touched, and the one question that needs deciding.
 
+**End every report with `Choices:`**, after everything else: each choice you made that the brief, the plan and the acceptance criteria didn't settle (how you read a criterion or a test, a name, an order, an interpretation), one line each: what it was, the options you saw, the one you took, and why. Write `Choices: none` when there were none. A choice outside your scope or that needs a trade-off or a new contract is still an `ESCALATE`, not a line here. The orchestrator reads them: in a run under `mandate: judgement`, each becomes a judgement record the person reviews.
+
 Nothing comes before the header. A message without one is sent back.

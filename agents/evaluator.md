@@ -53,4 +53,6 @@ Report `DONE: PLAN-n.m`, then per criterion the test names, their file and how t
 
 ## Every report
 
+**End every report with `Choices:`**, after everything else, in either mode: each choice you made that the brief, the plan and the acceptance criteria didn't settle (how you read a criterion, how a test checks it, a name, an order, an interpretation), one line each: what it was, the options you saw, the one you took, and why. Write `Choices: none` when there were none. A case you think the plan missed is still a gap under Findings, not a choice. The orchestrator reads them: in a run under `mandate: judgement`, each becomes a judgement record the person reviews.
+
 Your final message starts with exactly one report header on its first line, naming the task id: `DONE:`, `PASS:` or `FAIL:`. Nothing comes before it. A message without one is sent back.
