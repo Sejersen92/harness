@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, root, validatorFor, type Line } from "./validators.ts";
 import { cleanEnv, git } from "./git.ts";
+import { failingTests } from "../src/lib/eval.ts";
 
 type Repo = { dir: string; g: (...args: string[]) => Buffer };
 
@@ -320,4 +321,106 @@ test("PLAN-1.1/AC-1 a stage gets no inherited GIT_* variable but GIT_CONFIG_*, a
     GIT_CONFIG_KEY_0: "harness.probe",
     GIT_CONFIG_VALUE_0: "kept",
   }, "PLAN-1.1/AC-1 the stage's GIT_* environment");
+});
+
+// HQ-H H2: a failure that names no acceptance criterion is rerun once; a pass on the rerun is the environment's.
+
+/** A stage that fails the first time it runs (printing `firstOutput`) and passes after, counted in a file outside the repository. */
+function flakyStage(name: string, firstOutput: string): string {
+  const scripts = mkdtempSync(join(tmpdir(), "harness-flaky-"));
+  const script = join(scripts, "flaky.mjs").split("\\").join("/");
+  const counter = join(scripts, "ran").split("\\").join("/");
+  writeFileSync(script, [
+    'import { existsSync, writeFileSync } from "node:fs";',
+    `if (existsSync(${JSON.stringify(counter)})) process.exit(0);`,
+    `writeFileSync(${JSON.stringify(counter)}, "1");`,
+    `console.log(${JSON.stringify(firstOutput)});`,
+    "process.exit(1);",
+  ].join("\n"));
+  return `    - { name: ${name}, run: 'node "${script}"' }`;
+}
+
+test("HQ-H H2: a stage that fails naming no criterion and passes on its rerun is a pass, recorded as the environment's", () => {
+  const repo = makeRepo([pass("build"), flakyStage("unit", "✖ heatmap labels stay put (12ms)\nfile lock held by another process"), pass("lint")]);
+  stageChange(repo);
+
+  const result = run(repo.dir, ["--task", "PLAN-1.1"]);
+
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /pass\s+unit\s+\S+s {2}\(failed, passed on rerun: heatmap labels stay put\)/);
+  assert.match(result.stdout, /PASS \(1 stage passed only on a rerun: the environment, not the task\)/);
+  assert.ok(existsSync(marker(repo.dir)), "the pass writes the marker as any pass does");
+  assert.match(readFileSync(join(repo.dir, ".harness", "state", "eval", "unit.first.log"), "utf8"), /file lock held/);
+
+  const completed = events(repo.dir).find((e) => e.type === "eval.completed");
+  assertValid(completed);
+  assert.equal(completed.data.result, "pass");
+  assert.equal(completed.data.attribution, "environment");
+  assert.deepEqual(completed.data.flaky, [{ stage: "unit", tests: ["heatmap labels stay put"] }]);
+  assert.deepEqual(completed.data.stages.map((s: Line) => [s.name, s.status, s.rerun ?? false]), [["build", "pass", false], ["unit", "pass", true], ["lint", "pass", false]]);
+});
+
+test("HQ-H H2: a failure naming an acceptance criterion is never rerun", () => {
+  const repo = makeRepo([flakyStage("unit", "✖ PLAN-1.1/AC-2 shows the count (3ms)")]);
+  stageChange(repo);
+
+  const result = run(repo.dir, ["--task", "PLAN-1.1"]);
+
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /FAIL at unit/);
+  assert.doesNotMatch(result.stdout, /rerun/);
+  assert.equal(existsSync(join(repo.dir, ".harness", "state", "eval", "unit.first.log")), false);
+  const completed = events(repo.dir).find((e) => e.type === "eval.completed");
+  assertValid(completed);
+  assert.equal(completed.data.attribution, "task");
+  assert.equal(completed.data.flaky, undefined);
+});
+
+test("HQ-H H2: a stage that fails twice fails as before, with no attribution and nothing flaky", () => {
+  const repo = makeRepo([fail("unit", "always broken"), pass("lint")]);
+  stageChange(repo);
+
+  const result = run(repo.dir, ["--task", "PLAN-1.1"]);
+
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /FAIL at unit/);
+  assert.match(readFileSync(join(repo.dir, ".harness", "state", "eval", "unit.first.log"), "utf8"), /always broken/, "the first attempt is kept");
+  const completed = events(repo.dir).find((e) => e.type === "eval.completed");
+  assertValid(completed);
+  assert.equal(completed.data.result, "fail");
+  assert.equal(completed.data.attribution, undefined);
+  assert.equal(completed.data.flaky, undefined);
+  assert.deepEqual(completed.data.stages.map((s: Line) => [s.name, s.status]), [["unit", "fail"], ["lint", "skipped"]]);
+});
+
+test("HQ-H H2: --ci reruns the same way", () => {
+  const repo = makeRepo([flakyStage("unit", "not ok 3 - parses the record")]);
+
+  const result = run(repo.dir, ["--ci"]);
+
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /failed, passed on rerun: parses the record/);
+  assert.match(result.stdout, /PASS \(1 stage passed only on a rerun: the environment, not the task\) \(ci, no marker written\)/);
+});
+
+test("HQ-H H2: failingTests reads the failing test names of Vitest, node:test and dotnet test, at most 10, each at most 160 characters", () => {
+  const output = [
+    "\u001b[31m FAIL \u001b[39m app/today-v2.test.ts > heatmap > labels stay put",
+    "   × keeps the legend in Inter 14ms",
+    "✖ parses the record (3.2ms)",
+    "not ok 7 - counts the rounds",
+    "  Failed PreviouslyUpcoming.Cli.Tests.HarnessRunTests.Locks_the_file [41 ms]",
+    "✔ passes anyway (1ms)",
+    "✖ parses the record (3.2ms)",
+  ].join("\n");
+  assert.deepEqual(failingTests(output), [
+    "app/today-v2.test.ts > heatmap > labels stay put",
+    "keeps the legend in Inter",
+    "parses the record",
+    "counts the rounds",
+    "PreviouslyUpcoming.Cli.Tests.HarnessRunTests.Locks_the_file",
+  ]);
+  assert.equal(failingTests(Array.from({ length: 14 }, (_, i) => `not ok ${i} - test ${i}`).join("\n")).length, 10);
+  assert.equal(failingTests(`not ok 1 - ${"x".repeat(300)}`)[0]!.length, 160);
+  assert.deepEqual(failingTests("Error: something went wrong\n  at somewhere"), []);
 });

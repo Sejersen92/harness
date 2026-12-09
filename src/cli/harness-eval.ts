@@ -52,9 +52,9 @@ if (configAt >= 0) {
     say(`harness-eval: ${read.stages.length} stage(s) for the checkout (ci, stages from ${path})`);
     // No home on a runner, so the stage logs go to a temporary folder; a failure's last lines are printed.
     const logDir = mkdtempSync(join(tmpdir(), "harness-eval-"));
-    const failed = report(runStages(dir, read.stages, logDir, { onStage: progress }), logDir, (p) => p);
-    if (failed) process.exit(1);
-    say("harness-eval: PASS (ci, no marker written)");
+    const outcome = runStages(dir, read.stages, logDir, { onStage: progress });
+    if (report(outcome, logDir, (p) => p)) process.exit(1);
+    say(`harness-eval: PASS${flakyNote(outcome)} (ci, no marker written)`);
     process.exit(0);
   }
 }
@@ -111,13 +111,16 @@ emit("eval.completed", {
   failed_acs: outcome.failed_acs,
   task_ids: taskIds,
   diff_sha256: diffSha256,
-  ...(outcome.failed_acs.length ? { attribution: "task" } : {}),
+  // H2: a failure naming a criterion is the task's; a run that passed only because a stage passed on its rerun is
+  // the environment's, with the tests that failed first named. Neither: no attribution, as before.
+  ...(outcome.failed_acs.length ? { attribution: "task" } : outcome.result === "pass" && outcome.flaky.length ? { attribution: "environment" } : {}),
+  ...(outcome.flaky.length ? { flaky: outcome.flaky } : {}),
 });
 
 if (report(outcome, logDir, shown)) process.exit(1);
 
 if (ci) {
-  say("harness-eval: PASS (ci, no marker written)");
+  say(`harness-eval: PASS${flakyNote(outcome)} (ci, no marker written)`);
   process.exit(0);
 }
 
@@ -129,8 +132,14 @@ if (stagedDiffSha256(config.dir) !== diffSha256 || unstaged(config.dir).length) 
 }
 
 writeMarker(config.layout.markerPath, passMarker(config.dir, { diffSha256, taskIds, configSha256: config.config_sha256 }));
-say(`harness-eval: PASS - ${shown(config.layout.markerPath)} written; a commit of this staged diff is allowed for ${config.markerTtlMinutes} minutes`);
+say(`harness-eval: PASS${flakyNote(outcome)} - ${shown(config.layout.markerPath)} written; a commit of this staged diff is allowed for ${config.markerTtlMinutes} minutes`);
 process.exit(0);
+
+/** H2: what a pass says when a stage passed only on its rerun, so no one reads it as a clean pass. */
+function flakyNote(outcome: ReturnType<typeof runStages>): string {
+  const n = outcome.flaky.length;
+  return n ? ` (${n} stage${n === 1 ? "" : "s"} passed only on a rerun: the environment, not the task)` : "";
+}
 
 /** A progress line that the result overwrites. It only works on a terminal; in a log it is noise. */
 function progress(stage: Stage): void {
@@ -141,7 +150,9 @@ function progress(stage: Stage): void {
 function report(outcome: ReturnType<typeof runStages>, logDir: string, shown: (path: string) => string): boolean {
   for (const stage of outcome.stages) {
     const note = stage.status !== "skipped" ? `${(stage.duration_ms / 1000).toFixed(1)}s` : outOfScope.has(stage.name) ? "no staged file under its paths" : "";
-    say(`  ${stage.status.padEnd(7)} ${stage.name.padEnd(24)} ${note}`);
+    const tests = outcome.flaky.find((f) => f.stage === stage.name)?.tests ?? [];
+    const rerun = stage.rerun ? `  (failed, passed on rerun${tests.length ? `: ${tests.join("; ")}` : `; the first attempt is in ${stage.name}.first.log`})` : "";
+    say(`  ${stage.status.padEnd(7)} ${stage.name.padEnd(24)} ${note}${rerun}`);
   }
   if (!outcome.failed) return false;
   const tail = outcome.failed.output.trimEnd().split(/\r?\n/).slice(-60);

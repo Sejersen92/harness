@@ -7544,6 +7544,7 @@ function recordBranch(home, dir, branch) {
   }
 }
 var currentBranch = (dir) => git2(dir, "branch", "--show-current") ?? "";
+var forward = (path) => path.replace(/\\/g, "/");
 var git2 = (dir, ...args) => {
   try {
     return execFileSync2("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -7558,6 +7559,10 @@ var readJson = (path) => {
     return null;
   }
 };
+function checkCommand(repoDir, stage) {
+  const env = Object.entries(stage.env ?? {}).map(([k, v]) => `${k}=${String(v)}`).join(" ");
+  return `cd "${forward(join3(repoDir, stage.cwd ?? "."))}" && ${env ? `${env} ` : ""}${stage.run.trim()}`;
+}
 
 // src/hooks/input.ts
 async function readHookInput() {
@@ -7582,6 +7587,10 @@ if (config.mode !== "off") {
     `The Harness is active in this repository (mode: ${config.mode}).`,
     `Record Harness events with: node "${bin("harness-emit")}" <type> --task PLAN-n.m --data '<json>'`,
     `Run the eval on what is staged with: node "${bin("harness-eval")}" --task PLAN-n.m (a pass is what allows a commit)`,
+    // HQ-H H3: every call above is its own Bash call, in exactly this form; anything else is refused in a headless run.
+    "Run harness-emit and harness-eval each as its own Bash call, exactly as written here: never in a shell variable, a function, a loop or a heredoc, and never joined to another command with ;, && or a new line. A headless run's allow-list matches only these forms.",
+    // HQ-H H3: the eval stages as ready checks, so no agent invents its own form (--prefix, npm ci, a script).
+    ...config.stages.length ? ["Check work with the eval stages, each as its own Bash call exactly as written (its folder, then its command; never --prefix, never an install):", ...config.stages.map((s) => `  ${s.name}: ${checkCommand(config.dir, s)}`)] : [],
     // The orchestrator reads both and writes the plan. In a home they are outside the repository, so
     // nothing else could tell it where they are.
     `This repository's plan is ${slashed(config.layout.planPath)} and its routing config is ${slashed(config.layout.routingYaml)}.`,

@@ -7723,13 +7723,17 @@ function citationVerdict(path, planId) {
   const from = body.find((l) => /^\s*-\s*From:\s*PROG-\d+\/PHASE-\d+/.test(l))?.match(/PROG-\d+\/PHASE-\d+/)?.[0];
   const uncited = [];
   const cites = /* @__PURE__ */ new Map();
+  const tasks = [];
+  const withReaders = /* @__PURE__ */ new Set();
   let task = null;
   for (const line of body) {
     const heading = line.match(/^###\s+(PLAN-\d+(?:\.\d+)+)\b/);
     if (heading) {
       task = heading[1] ?? null;
+      if (task) tasks.push(task);
       continue;
     }
+    if (task && /^-\s*Readers:/.test(line)) withReaders.add(task);
     const ac = line.match(/^\s+-\s+(AC-\d+)\b\s*(.*)$/);
     if (!ac || !task) continue;
     const where = `${task}/${ac[1]}`;
@@ -7764,6 +7768,10 @@ function citationVerdict(path, planId) {
   const unknown = [...cites].filter(([id]) => !known.has(id)).flatMap(([id, at]) => at.map((w) => `${w} (${id})`));
   if (unknown.length) {
     problems.push(`These acceptance criteria cite a PD id ${planId}'s Decisions doesn't have: ${unknown.join(", ")}. Add the decision in PLAN.md, or correct the citation, or ask the person which decision the criterion means.`);
+  }
+  const unread = tasks.filter((t) => !withReaders.has(t));
+  if (unread.length) {
+    problems.push(`${unread.join(", ")} ${unread.length === 1 ? "has" : "have"} no Readers. Search the code and tests for what reads what the task changes and list them under - Readers: in PLAN.md (or - Readers: none (<why>)), or ask the person.`);
   }
   if (problems.length === 0) return allowed;
   return { allowed: false, uncited, problems, detail: problems.join("\n") };

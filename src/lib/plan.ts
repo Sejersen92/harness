@@ -64,6 +64,8 @@ function citedIds(rest: string): string[] {
  *   citing an id the Decisions don't have.
  * - A plan made from a programme phase (LN1) says so in its brief, `- From: PROG-n/PHASE-k`, and then every
  *   acceptance criterion cites the phase criterion it serves, `AC-1 (C3) …`, PD ids allowed beside it.
+ * - Every task (HQ-H H1) has a `- Readers:` field: what reads what it changes, or `none (<why>)`. Only that the
+ *   field is there is checked; whether the list is complete is the person's, at the score review.
  *
  * A PLAN.md that isn't there, or has no section for the plan, isn't checked (the intake gate speaks for that).
  * `detail` holds one line per problem, each saying what to do about it.
@@ -81,10 +83,13 @@ export function citationVerdict(path: string, planId: string): { allowed: boolea
 
   const uncited: string[] = [];
   const cites = new Map<string, string[]>();
+  const tasks: string[] = [];
+  const withReaders = new Set<string>();
   let task: string | null = null;
   for (const line of body) {
     const heading = line.match(/^###\s+(PLAN-\d+(?:\.\d+)+)\b/);
-    if (heading) { task = heading[1] ?? null; continue; }
+    if (heading) { task = heading[1] ?? null; if (task) tasks.push(task); continue; }
+    if (task && /^-\s*Readers:/.test(line)) withReaders.add(task);
     const ac = line.match(/^\s+-\s+(AC-\d+)\b\s*(.*)$/);
     if (!ac || !task) continue;
     const where = `${task}/${ac[1]}`;
@@ -121,6 +126,11 @@ export function citationVerdict(path: string, planId: string): { allowed: boolea
   const unknown = [...cites].filter(([id]) => !known.has(id)).flatMap(([id, at]) => at.map((w) => `${w} (${id})`));
   if (unknown.length) {
     problems.push(`These acceptance criteria cite a PD id ${planId}'s Decisions doesn't have: ${unknown.join(", ")}. Add the decision in PLAN.md, or correct the citation, or ask the person which decision the criterion means.`);
+  }
+
+  const unread = tasks.filter((t) => !withReaders.has(t));
+  if (unread.length) {
+    problems.push(`${unread.join(", ")} ${unread.length === 1 ? "has" : "have"} no Readers. Search the code and tests for what reads what the task changes and list them under - Readers: in PLAN.md (or - Readers: none (<why>)), or ask the person.`);
   }
 
   if (problems.length === 0) return allowed;

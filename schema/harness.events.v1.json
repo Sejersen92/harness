@@ -145,7 +145,20 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "status": { "enum": ["pass", "fail", "skipped"] },
-        "duration_ms": { "$ref": "#/$defs/count" }
+        "duration_ms": { "$ref": "#/$defs/count" },
+        "rerun": { "description": "HQ-H H2: the stage failed, named no AC id, and passed when run once more.", "const": true }
+      }
+    },
+    "flaky": {
+      "description": "HQ-H H2: the stages that passed only on their rerun, and the tests each one's first attempt reported failing (at most 10, each at most 160 characters).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stage", "tests"],
+        "properties": {
+          "stage": { "type": "string", "minLength": 1 },
+          "tests": { "type": "array", "items": { "type": "string", "maxLength": 160 }, "maxItems": 10 }
+        }
       }
     },
     "is": {
@@ -344,7 +357,8 @@
           "failed_acs": { "type": "array", "items": { "$ref": "#/$defs/ac_id" }, "uniqueItems": true },
           "task_ids": { "$ref": "#/$defs/task_ids" },
           "diff_sha256": { "$ref": "#/$defs/sha256" },
-          "attribution": { "description": "C5: \"group\" when a failure carries no AC id and so fails every task in a parallel group.", "enum": ["task", "group"] }
+          "attribution": { "description": "C5: \"group\" when a failure carries no AC id and so fails every task in a parallel group. HQ-H H2: \"environment\" when the run passed only because a stage passed on its rerun.", "enum": ["task", "group", "environment"] },
+          "flaky": { "$ref": "#/$defs/flaky" }
         }
       },
       "gate.decision": {

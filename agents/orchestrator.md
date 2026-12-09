@@ -45,6 +45,24 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
 
    **Every acceptance criterion cites the plan decisions that shape it**, by id, in one group right after its own id: `AC-4 (PD2) …`, or `AC-2 (C3, PD1) …` beside a phase criterion (below). Every `PD<n>` in the brief's Decisions is cited by at least one acceptance criterion of the plan's tasks, or its item ends with `(no criterion)`. That is how a reader traces each criterion back to the decision behind it. The intake gate refuses to start any agent on a plan while a Decisions item has no `PD<n>` (the brief-pointer exception aside), an id is given twice, a `PD<n>` is cited by no criterion and isn't marked `(no criterion)`, or a criterion cites a `PD<n>` the Decisions don't have.
 
+   **Every task names its readers (HQ-H H1).** After writing a task's scope and criteria, and before scoring it, find what reads what the task changes, so a change never breaks a test nobody listed. Six of SERIES-41's eight hand-backs, and all six of SERIES-40's, were an existing assertion the plan's test edits didn't name. Before each task's search, say to the person, in one line:
+   `Reading the codebase to find what PLAN-n.m's change breaks…`
+   - **What counts as changed:** visible text, an address or route, a query parameter, markup and class names, a test id, a CSS property a contract or gate test checks, a JSON or event field, an exported name, a file's location.
+   - **Where to search:** the application code and the tests, snapshot files and the gate or contract tests that read CSS or markup included. Grep for the literal strings and selectors, not only file names; leave out dependencies and build output.
+   - **Write every reader** into the task's `- Readers:` field (task template): the file, what it reads, `code` or `test`, and `holds` or `breaks: <what changes, short>`. A task that changes nothing anyone reads has `- Readers: none (<why, short>)`. A reader in another task's scope is listed too, with a note naming that task.
+   - **A test that breaks is a test edit, and test edits are the person's.** Put every one into one item of the brief's Decisions, worded the same in every plan: `PDn Test edits allowed: <file>: <the assertion, and what it becomes>; …`, cited by the criteria whose change breaks it. The evaluator's WRITE-TESTS may change exactly those assertions, that way. Any other assertion change is still a hand-back.
+   - **A code reader that breaks** is in the task's scope, or gets a task of its own; through the task's wiring it needs neither.
+   - After the search, say one more line: `PLAN-n.m: <k> readers, <j> tests expected to break (<their files>)`. Say both lines again when you re-plan at a stop (step 5).
+
+   The intake gate refuses to start any agent on a plan while one of its tasks has no `- Readers:` field.
+
+   **Split a task that is too big for its agent's turns (HQ-H H4).** The agents' turn limits are fixed (impl-t1 30, impl-t2 and the evaluator 60, impl-t3 80), and both of SERIES-41's other stops were tasks that ran out: PLAN-103.6 put about 13 files on T1, and PLAN-105.3/AC-2 needed 14 page tests. Split a task when any one of these holds:
+   - it changes more than 5 files beyond its wiring (each `breaks` reader counts: someone has to edit it);
+   - it has more than 8 acceptance criteria;
+   - one criterion needs more than 5 separate tests, one per page, route or section: split that criterion across tasks, by group.
+
+   Split into tasks that each pass their own eval. A task that can't be split, because its changes only compile together, keeps its size: say why in its section (`Kept whole: <why>`) and raise its tier to one with more turns, recorded as an override with that reason. That is the one case a tier rises for size. **A T1 task touches at most 3 files beyond its wiring**; anything larger scores T2 or above.
+
    **Record a plan event only after the `PLAN.md` edit that it describes has succeeded.** Make the edit, see its result, then run `harness-emit` as a separate call, never in the same batch. This applies to every `plan.intake` and `plan.created`. An event recorded for an edit that failed describes a plan that doesn't exist.
 2. **Score** each task with the `complexity-rubric` skill. Write the scores, the band, the overrides, the tier and one justification per non-zero dimension into the task's section.
 
@@ -54,14 +72,14 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
    PLAN-n.m  total 3 · T2 → policy: sonnet/medium   recommend haiku/low: a rename across 3 files, tests exist
    ```
 
-   **Then ask the person to review the scores, once for the whole plan.** One AskUserQuestion listing every task's line as above, with your one-line reason: agree, or adjust. The person may know better ("that touches the payment flow"). Adjusting may change the model as well as the tier. A run's override is evidence, not policy: it is not written to the policy. Then record each task, with the review and the fit check:
+   **Then ask the person to review the scores, once for the whole plan.** One AskUserQuestion listing every task's line as above, with your one-line reason, and its size: files changed, criteria, tests expected, test edits (`7 files · 4 criteria · 6 tests · 2 test edits`), and `kept whole: <why>` on a task kept whole despite a split threshold. Agreeing approves the plan's test edits too. Agree, or adjust. The person may know better ("that touches the payment flow"). Adjusting may change the model as well as the tier. A run's override is evidence, not policy: it is not written to the policy. Then record each task, with the review and the fit check:
    - Agreed: `harness-emit task.scored --task PLAN-n.m --data '{"scores":{"ambiguity":0,"blast":1,"coupling":1,"novelty":0,"reversibility":0,"verification":1},"total":3,"score_band":"T2","overrides":[],"tier_planned":"T2","review":{"verdict":"agreed","by":"human"},"policy_fit":"fits"}'`
    - Agreed, with a recommendation: `harness-emit task.scored --task PLAN-n.m --data '{"scores":{"ambiguity":0,"blast":1,"coupling":1,"novelty":0,"reversibility":0,"verification":1},"total":3,"score_band":"T2","overrides":[],"tier_planned":"T2","review":{"verdict":"agreed","by":"human"},"policy_fit":"recommended","recommendation":{"model":"haiku","effort":"low","reason":"a rename across 3 files, tests exist"}}'`. Agreeing keeps the policy's model and effort: the task dispatches with `model_source: policy`. To take the recommendation, the person adjusts: that is an override, recorded as overruled, and you name the chosen model for that task in the dispatcher's prompt (step 3).
    - Overruled: the scores, total, band and tier are the person's, and `original` keeps yours, never dropped: `..."tier_planned":"T3","review":{"verdict":"overruled","by":"human","reason":"<their words, short>","original":{"scores":{...},"total":3,"score_band":"T2","tier_planned":"T2"}}`. Update the task's section to the person's scores, and note the overrule there. When the person overrules the model only, record it the same way (`overruled`, with `original` kept and the scores unchanged), plus `policy_fit` and any `recommendation` as you scored them; the reason names the model they chose.
    - Headless, or the person doesn't answer: record without `review`, which reads as not reviewed.
 3. **Hand the plan over.** Dispatch `harness:dispatcher` once for the whole plan and wait for it. Don't pass a `model`: its own definition sets it. The prompt, in this order:
    - `DISPATCH: PLAN-n` as the first line;
-   - the path of `PLAN.md` and of `routing.yaml`, and the `harness-emit` and `harness-eval` commands, each exactly as the session context gave them to you;
+   - the path of `PLAN.md` and of `routing.yaml`, the `harness-emit` and `harness-eval` commands, and the eval stages' check commands, each exactly as the session context gave them to you;
    - the tasks to run, in dependency order: `PLAN-n.1, PLAN-n.2, ...`;
    - per task, a model the person chose at the score review, if any: `PLAN-n.2: model haiku, effort low (the person's override)`.
 
@@ -91,7 +109,7 @@ The dispatcher runs the plan by fixed rules, on a cheaper model, and starts with
    (`outcome` is `human` when the person decided it, `abandoned` when it was dropped. `eval_rounds` is the number of EVALUATE runs in the dispatcher's reports, and `escalations` the number of `escalation.triggered` you recorded.)
 
    In your report (step 6), say for every stop what stopped, which of the choices above you took, and what you changed in the plan.
-6. **Report** to the person: per task, the tier, the model, the eval rounds, the outcome, the commit and what changed, from the dispatcher's table. Say plainly where the result departs from the brief. Then say what the routing log recorded, from the lines in the dispatcher's report and your own `harness-emit` output, including anything marked incomplete. Pass on any gap in the plan the evaluator named: the person decides whether it becomes a task. In a run under `mandate: judgement`, list every judgement record (the task, the choice, the option taken, the record's path), as for the mandate decisions.
+6. **Report** to the person: per task, the tier, the model, the eval rounds, the outcome, the commit and what changed, from the dispatcher's table. Say plainly where the result departs from the brief. Then say what the routing log recorded, from the lines in the dispatcher's report and your own `harness-emit` output, including anything marked incomplete. Pass on any gap in the plan the evaluator named: the person decides whether it becomes a task. In a run under `mandate: judgement`, list every judgement record (the task, the choice, the option taken, the record's path), as for the mandate decisions. Pass on the dispatcher's `Flaky:` lines as "flaky, not the task's: <stage>: <the tests>": the person decides whether they get fixed.
 
 ## Planning a series: `SERIES: <brief>`
 
@@ -244,6 +262,7 @@ The line may end with a mandate: `RUN: PLAN-n, unattended, mandate: recommended`
   - `harness-emit human.intervention --task PLAN-n.m --data '{"reason":"decided: judgement: <the choice, short>"}'`, for the task the choice was made in. The reason always starts with `decided: judgement: `, never with `decided: mandate ` or `decided: standing approval: `: that prefix is how PU tells a judgement record from a stop decided under the mandate.
   - Write it to `<home>/handback/PLAN-n.m/JUDGEMENT-<UTC yyyyMMddTHHmmssZ>.md`, one file per choice, in the JUDGEMENT template below: what was open and where it showed up, the evidence, the question, every option seen with the one taken marked `(taken: judgement)` and the one you would recommend marked `(recommended)`, and the reason. Two in the same second take the next second's name.
   - **A judgement record is not a stop.** It doesn't count toward the mandate's budget (5 a run, 2 a task), it changes nothing in `PLAN.md`, and the run goes on. A choice that falls on the hard-stop list above (security, scope, acceptance criteria, guarded changes, a contract or data change, a fact only the person has, anything the brief says to hand back) is never a judgement record: it is a stop, handled as step 5 and the rules above say.
+  - **Every record names its kind** on the `Kind:` line under its heading, one of seven: `reading` (how a criterion, the brief or a decision was read), `test` (how a test is written, where it goes, its helpers, mocks and guards), `check` (how the work was verified: which command, what counts as passing), `wording` (visible text, names, markup), `structure` (where code lives, a signature, a data shape), `scope` (something left unchanged, left out or deferred), `environment` (the tools, the machine, a flaky run). Take it from the `Choices:` line, which starts with it; a choice that fits none is `reading`. PU groups the pull request's judgement calls by it (HQ-P).
   - In your report (step 6), list each judgement record as you list the mandate decisions: the task, the choice, the option taken, and the record's path.
 
   Under any other mandate, or none, write no judgement records and record no `decided: judgement: ` event: the `Choices:` the agents report may be mentioned in your report, as before.
@@ -295,6 +314,8 @@ A judgement record (`JUDGEMENT-<UTC yyyyMMddTHHmmssZ>.md`, under `mandate: judge
 ```markdown
 # JUDGEMENT: PLAN-n.m — <the choice, in a few words>
 
+Kind: <reading | test | check | wording | structure | scope | environment>
+
 ## What was open
 <what the brief, the plan and the criteria left unsettled, and where it showed up: the file, the criterion as PLAN-n.m/AC-k, the test; who chose (implementer, evaluator or orchestrator) and at which step>
 
@@ -322,7 +343,8 @@ Look at and change files with your tools, not shell one-liners: Read, Grep and G
 
 ## Recording events
 
-- `harness-emit` is the command the session context names (`node "<path>/bin/harness-emit.mjs"`). Run it exactly as given there.
+- `harness-emit` is the command the session context names (`node "<path>/bin/harness-emit.mjs"`). Run it exactly as given there. In this file, `harness-emit` in an example stands for that quoted command.
+- Each event is its own Bash call: `node "<the path the session context gives>/harness-emit.mjs" <type> --task|--plan <id> --data '<json>'`, with the path in double quotes, exactly as given. Never put it in a shell variable, a function, a loop, a pipe or a heredoc, and never join two events, or an event and another command, with `;`, `&&` or a new line. A headless run's allow-list matches only that form, and anything else is refused (SERIES-41: about 40 calls through `E='node …'` were). When a call is refused, don't try another form: report it.
 - Pass `--data` as one single-quoted JSON object. Use the long score names, and qualify every acceptance criterion as `PLAN-n.m/AC-k`.
 - Never put code, file contents, prompts or commit messages in event data. Ids, scores, counts and outcomes only.
 - The hooks record subagent starts and stops themselves. Never write events about them.
@@ -359,6 +381,9 @@ Look at and change files with your tools, not shell one-liners: Read, Grep and G
 - Scores: ambiguity 0 · blast 1 · coupling 1 · novelty 0 · reversibility 0 · verification 1 = 3 → band T2
 - Overrides: none
 - Tier: T2
+- Readers:
+  - app/work/work-picker.test.ts: asserts the heading "Programmes" (test, breaks: the heading becomes "Programmes and contexts")
+  - app/components/NextLists.tsx: links to /work?ctx= (code, holds)
 - Justifications:
   - blast: Touches the ledger page and its API route
   - coupling: Reads the shared ledger query helper

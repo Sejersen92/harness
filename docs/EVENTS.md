@@ -55,7 +55,7 @@ Every event has the same envelope; type-specific fields live under `data`.
 | `escalation.triggered` | hook or orchestrator | A trigger fires | `trigger`, `count`, `threshold` |
 | `escalation.resolved` | orchestrator | The architect's re-plan is accepted | `new_task_ids[]`, `new_tiers[]` |
 | `eval.started` | `harness-eval` | The eval runner starts | `task_ids[]`, `diff_sha256`, `ci` |
-| `eval.completed` | `harness-eval` | The eval runner finishes | `result`, `stages[{name, status, duration_ms}]`, `failed_acs[]`, `task_ids[]`, `diff_sha256`, `attribution?` |
+| `eval.completed` | `harness-eval` | The eval runner finishes | `result`, `stages[{name, status, duration_ms, rerun?}]`, `failed_acs[]`, `task_ids[]`, `diff_sha256`, `attribution?` (`task`, `group`, or `environment` when the run passed only because a stage passed on its rerun, 0.24.0), `flaky?[{stage, tests[]}]` (the stages that passed only on their rerun, and the tests their first attempt reported failing) |
 | `gate.decision` | `commit-gate` | A commit attempt is checked | `decision` (`allow`, `deny`), `reason` (`pass`, `no_marker`, `diff_mismatch`, `stale_marker`, `mode_off`) |
 | `commit.created` | git `post-commit` | A commit lands | `commit_sha`, `task_ids[]`, `files_changed`, `lines_added`, `lines_removed` |
 | `task.completed` | orchestrator | A task reaches a final state | `outcome` (`pass_first_try`, `pass`, `escalated_then_pass`, `human`, `abandoned`), `final_tier`, `eval_rounds`, `escalations` |

@@ -7604,6 +7604,7 @@ function runStages(dir, stages, logDir2, { onStage = () => {
 }, applies = () => true } = {}) {
   mkdirSync2(logDir2, { recursive: true });
   const results = [];
+  const flaky = [];
   let failed = null;
   for (const stage of stages) {
     if (failed || !applies(stage)) {
@@ -7612,28 +7613,68 @@ function runStages(dir, stages, logDir2, { onStage = () => {
     }
     onStage(stage);
     const started = Date.now();
-    const run = spawnSync(stage.run, {
-      cwd: resolve2(dir, stage.cwd ?? "."),
-      env: { ...withoutGitEnv(), ...Object.fromEntries(Object.entries(stage.env ?? {}).map(([k, v]) => [k, String(v)])) },
-      shell: true,
-      windowsHide: true,
-      maxBuffer: 256 << 20,
-      timeout: (stage.timeout_minutes ?? 15) * 6e4
-    });
-    const output = Buffer.concat([run.stdout ?? Buffer.alloc(0), run.stderr ?? Buffer.alloc(0)]).toString("utf8") + (run.error ? `
-${run.error.code === "ETIMEDOUT" ? `timed out after ${stage.timeout_minutes ?? 15} minutes` : run.error.message}
-` : "");
-    writeFileSync2(join2(logDir2, `${stage.name}.log`), output);
-    const status = run.status === 0 && !run.error ? "pass" : "fail";
-    results.push({ name: stage.name, status, duration_ms: Date.now() - started });
-    if (status === "fail") failed = { stage: stage.name, output };
+    let attempt = runStage(dir, stage);
+    let rerun = false;
+    rmSync(join2(logDir2, `${stage.name}.first.log`), { force: true });
+    if (!attempt.passed && !AC_ID_ONE.test(attempt.output)) {
+      writeFileSync2(join2(logDir2, `${stage.name}.first.log`), attempt.output);
+      const first = attempt.output;
+      attempt = runStage(dir, stage);
+      if (attempt.passed) {
+        rerun = true;
+        flaky.push({ stage: stage.name, tests: failingTests(first) });
+      }
+    }
+    writeFileSync2(join2(logDir2, `${stage.name}.log`), attempt.output);
+    const status = attempt.passed ? "pass" : "fail";
+    results.push({ name: stage.name, status, duration_ms: Date.now() - started, ...rerun ? { rerun: true } : {} });
+    if (status === "fail") failed = { stage: stage.name, output: attempt.output };
   }
   return {
     result: failed ? "fail" : "pass",
     stages: results,
     failed,
-    failed_acs: failed ? [...new Set(failed.output.match(AC_ID) ?? [])] : []
+    failed_acs: failed ? [...new Set(failed.output.match(AC_ID) ?? [])] : [],
+    flaky
   };
+}
+function runStage(dir, stage) {
+  const run = spawnSync(stage.run, {
+    cwd: resolve2(dir, stage.cwd ?? "."),
+    env: { ...withoutGitEnv(), ...Object.fromEntries(Object.entries(stage.env ?? {}).map(([k, v]) => [k, String(v)])) },
+    shell: true,
+    windowsHide: true,
+    maxBuffer: 256 << 20,
+    timeout: (stage.timeout_minutes ?? 15) * 6e4
+  });
+  const output = Buffer.concat([run.stdout ?? Buffer.alloc(0), run.stderr ?? Buffer.alloc(0)]).toString("utf8") + (run.error ? `
+${run.error.code === "ETIMEDOUT" ? `timed out after ${stage.timeout_minutes ?? 15} minutes` : run.error.message}
+` : "");
+  return { passed: run.status === 0 && !run.error, output };
+}
+var AC_ID_ONE = /PLAN-\d+(?:\.\d+)+\/AC-\d+/;
+var FAILING_TEST = [
+  /^\s*FAIL\s+(.+?)\s*$/,
+  /^\s*[×✗]\s+(.+?)(?:\s+\d+(?:\.\d+)?\s*m?s)?\s*$/,
+  /^\s*✖\s+(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/,
+  /^\s*not ok \d+ - (.+?)\s*$/,
+  /^\s*Failed\s+(\S.*?)\s+\[[^\]]*\]\s*$/
+];
+var ANSI = /\u001b\[[0-9;]*m/g;
+function failingTests(output) {
+  const names = [];
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.replace(ANSI, "");
+    for (const form of FAILING_TEST) {
+      const name = form.exec(line)?.[1]?.trim();
+      if (!name) continue;
+      const cut = name.length > 160 ? `${name.slice(0, 159)}\u2026` : name;
+      if (!names.includes(cut)) names.push(cut);
+      break;
+    }
+    if (names.length === 10) break;
+  }
+  return names;
 }
 var passMarker = (dir, { diffSha256: diffSha2562, taskIds: taskIds2, configSha256, now = /* @__PURE__ */ new Date() }) => ({
   diff_sha256: diffSha2562,
@@ -7806,9 +7847,9 @@ if (configAt >= 0) {
     if (problem2) refuse(problem2.replace("routing.yaml", path));
     say(`harness-eval: ${read.stages.length} stage(s) for the checkout (ci, stages from ${path})`);
     const logDir2 = mkdtempSync(join4(tmpdir(), "harness-eval-"));
-    const failed = report(runStages(dir, read.stages, logDir2, { onStage: progress }), logDir2, (p) => p);
-    if (failed) process.exit(1);
-    say("harness-eval: PASS (ci, no marker written)");
+    const outcome2 = runStages(dir, read.stages, logDir2, { onStage: progress });
+    if (report(outcome2, logDir2, (p) => p)) process.exit(1);
+    say(`harness-eval: PASS${flakyNote(outcome2)} (ci, no marker written)`);
     process.exit(0);
   }
 }
@@ -7852,11 +7893,14 @@ emit("eval.completed", {
   failed_acs: outcome.failed_acs,
   task_ids: taskIds,
   diff_sha256: diffSha256,
-  ...outcome.failed_acs.length ? { attribution: "task" } : {}
+  // H2: a failure naming a criterion is the task's; a run that passed only because a stage passed on its rerun is
+  // the environment's, with the tests that failed first named. Neither: no attribution, as before.
+  ...outcome.failed_acs.length ? { attribution: "task" } : outcome.result === "pass" && outcome.flaky.length ? { attribution: "environment" } : {},
+  ...outcome.flaky.length ? { flaky: outcome.flaky } : {}
 });
 if (report(outcome, logDir, shown)) process.exit(1);
 if (ci) {
-  say("harness-eval: PASS (ci, no marker written)");
+  say(`harness-eval: PASS${flakyNote(outcome)} (ci, no marker written)`);
   process.exit(0);
 }
 if (stagedDiffSha256(config.dir) !== diffSha256 || unstaged(config.dir).length) {
@@ -7864,15 +7908,21 @@ if (stagedDiffSha256(config.dir) !== diffSha256 || unstaged(config.dir).length) 
   process.exit(1);
 }
 writeMarker(config.layout.markerPath, passMarker(config.dir, { diffSha256, taskIds, configSha256: config.config_sha256 }));
-say(`harness-eval: PASS - ${shown(config.layout.markerPath)} written; a commit of this staged diff is allowed for ${config.markerTtlMinutes} minutes`);
+say(`harness-eval: PASS${flakyNote(outcome)} - ${shown(config.layout.markerPath)} written; a commit of this staged diff is allowed for ${config.markerTtlMinutes} minutes`);
 process.exit(0);
+function flakyNote(outcome2) {
+  const n = outcome2.flaky.length;
+  return n ? ` (${n} stage${n === 1 ? "" : "s"} passed only on a rerun: the environment, not the task)` : "";
+}
 function progress(stage) {
   if (process.stdout.isTTY) process.stdout.write(`  ....  ${stage.name}\r`);
 }
 function report(outcome2, logDir2, shown2) {
   for (const stage of outcome2.stages) {
     const note = stage.status !== "skipped" ? `${(stage.duration_ms / 1e3).toFixed(1)}s` : outOfScope.has(stage.name) ? "no staged file under its paths" : "";
-    say(`  ${stage.status.padEnd(7)} ${stage.name.padEnd(24)} ${note}`);
+    const tests = outcome2.flaky.find((f) => f.stage === stage.name)?.tests ?? [];
+    const rerun = stage.rerun ? `  (failed, passed on rerun${tests.length ? `: ${tests.join("; ")}` : `; the first attempt is in ${stage.name}.first.log`})` : "";
+    say(`  ${stage.status.padEnd(7)} ${stage.name.padEnd(24)} ${note}${rerun}`);
   }
   if (!outcome2.failed) return false;
   const tail = outcome2.failed.output.trimEnd().split(/\r?\n/).slice(-60);

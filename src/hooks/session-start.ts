@@ -6,7 +6,7 @@
 // repository's git hooks can find it when a commit is made outside Claude Code.
 import { join } from "node:path";
 import { loadConfig, pluginRoot, producer } from "../lib/config.ts";
-import { currentBranch, recordBranch } from "../lib/home.ts";
+import { checkCommand, currentBranch, recordBranch } from "../lib/home.ts";
 import { recordPluginRoot } from "../lib/spool.ts";
 import { readHookInput } from "./input.ts";
 
@@ -22,6 +22,12 @@ if (config.mode !== "off") {
     `The Harness is active in this repository (mode: ${config.mode}).`,
     `Record Harness events with: node "${bin("harness-emit")}" <type> --task PLAN-n.m --data '<json>'`,
     `Run the eval on what is staged with: node "${bin("harness-eval")}" --task PLAN-n.m (a pass is what allows a commit)`,
+    // HQ-H H3: every call above is its own Bash call, in exactly this form; anything else is refused in a headless run.
+    "Run harness-emit and harness-eval each as its own Bash call, exactly as written here: never in a shell variable, a function, a loop or a heredoc, and never joined to another command with ;, && or a new line. A headless run's allow-list matches only these forms.",
+    // HQ-H H3: the eval stages as ready checks, so no agent invents its own form (--prefix, npm ci, a script).
+    ...(config.stages.length
+      ? ["Check work with the eval stages, each as its own Bash call exactly as written (its folder, then its command; never --prefix, never an install):", ...config.stages.map((s) => `  ${s.name}: ${checkCommand(config.dir, s)}`)]
+      : []),
     // The orchestrator reads both and writes the plan. In a home they are outside the repository, so
     // nothing else could tell it where they are.
     `This repository's plan is ${slashed(config.layout.planPath)} and its routing config is ${slashed(config.layout.routingYaml)}.`,

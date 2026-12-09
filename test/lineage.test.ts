@@ -234,9 +234,9 @@ const planFile = (dir: string, from: string | null, acs: string[]): string => {
   const path = join(dir, "PLAN.md");
   writeFileSync(path, [
     "## PLAN-5 — Lineage", "", "### Brief", "- Goal: g", ...(from ? [`- From: ${from}`] : []), "",
-    "### PLAN-5.1 — One", "- Acceptance criteria:", ...acs.map((a) => `  - ${a}`), "",
-    "### PLAN-5.2 — Two", "- Acceptance criteria:", "  - AC-1 (C2) two", "",
-    "## PLAN-6 — Other", "", "### PLAN-6.1 — x", "- Acceptance criteria:", "  - AC-1 uncited but another plan", "",
+    "### PLAN-5.1 — One", "- Readers: none (fixture)", "- Acceptance criteria:", ...acs.map((a) => `  - ${a}`), "",
+    "### PLAN-5.2 — Two", "- Readers: none (fixture)", "- Acceptance criteria:", "  - AC-1 (C2) two", "",
+    "## PLAN-6 — Other", "", "### PLAN-6.1 — x", "- Readers: none (fixture)", "- Acceptance criteria:", "  - AC-1 uncited but another plan", "",
   ].join("\n"));
   return path;
 };
@@ -278,7 +278,7 @@ const pdPlan = (dir: string, decisions: string[], acs: string[], from: string | 
   writeFileSync(path, [
     "## PLAN-8 — Decisions", "", "### Brief", "- Goal: g", ...(from ? [`- From: ${from}`] : []), "- Boundaries:", "  - In scope: src",
     ...(decisions.length ? ["- Decisions:", ...decisions] : []), "- Intake: ambiguity 0 after 1 round", "",
-    "### PLAN-8.1 — One", "- Acceptance criteria:", ...acs.map((a) => `  - ${a}`), "",
+    "### PLAN-8.1 — One", "- Readers: none (fixture)", "- Acceptance criteria:", ...acs.map((a) => `  - ${a}`), "",
     "## PLAN-9 — Other", "", "### Brief", "- Decisions:", "  - Unnumbered: in another plan (the person)", "",
   ].join("\n"));
   return path;
@@ -392,7 +392,32 @@ test("PD-J H1: the hook refuses an agent on a plan with an unnumbered decision, 
 
 // --- C10 -------------------------------------------------------------------------------------------------------
 
-test("LN1 C10: the plugin is 0.23.0 everywhere it says its version", () => {
-  for (const file of ["package.json", ".claude-plugin/plugin.json"]) assert.equal(JSON.parse(text(file)).version, "0.23.0", file);
-  assert.equal(JSON.parse(text("package-lock.json")).version, "0.23.0", "package-lock.json");
+test("LN1 C10: the plugin is 0.24.0 everywhere it says its version", () => {
+  for (const file of ["package.json", ".claude-plugin/plugin.json"]) assert.equal(JSON.parse(text(file)).version, "0.24.0", file);
+  assert.equal(JSON.parse(text("package-lock.json")).version, "0.24.0", "package-lock.json");
+});
+
+test("HQ-H H1: the gate refuses a plan whose task has no Readers, and takes Readers: none (<why>)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "harness-readers-"));
+  const path = join(dir, "PLAN.md");
+  const write = (first: string[], second: string[]): string => {
+    writeFileSync(path, [
+      "## PLAN-8 — Readers", "", "### Brief", "- Goal: g", "",
+      "### PLAN-8.1 — One", ...first, "- Acceptance criteria:", "  - AC-1 one", "",
+      "### PLAN-8.2 — Two", ...second, "- Acceptance criteria:", "  - AC-1 two", "",
+      "## PLAN-9 — Other", "", "### PLAN-9.1 — x", "- Acceptance criteria:", "  - AC-1 no readers, another plan", "",
+    ].join("\n"));
+    return path;
+  };
+
+  const missing = citationVerdict(write(["- Readers:", "  - app/page.tsx: the heading (code, holds)"], []), "PLAN-8");
+  assert.equal(missing.allowed, false);
+  assert.deepEqual(missing.problems, [
+    "PLAN-8.2 has no Readers. Search the code and tests for what reads what the task changes and list them under - Readers: in PLAN.md (or - Readers: none (<why>)), or ask the person.",
+  ]);
+  assert.match(citationVerdict(write([], []), "PLAN-8").detail, /^PLAN-8\.1, PLAN-8\.2 have no Readers\./);
+
+  const listed = citationVerdict(write(["- Readers:", "  - app/page.tsx: the heading (code, holds)"], ["- Readers: none (a new file nothing reads yet)"]), "PLAN-8");
+  assert.deepEqual(listed.problems, []);
+  assert.equal(listed.allowed, true);
 });
