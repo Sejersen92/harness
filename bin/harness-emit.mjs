@@ -7770,6 +7770,7 @@ function buildRecord(config2, taskId2, events = readEvents(config2), previous = 
     const data2 = dataOf(e);
     const round = { round: i + 1, result: data2.result, failed_acs: data2.failed_acs.filter((ac) => ac.startsWith(`${taskId2}/`)), stages: data2.stages };
     if (data2.attribution) round.attribution = data2.attribution;
+    if (data2.flaky?.length) round.flaky = data2.flaky;
     return round;
   });
   const written = ofType("tests.written");

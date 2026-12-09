@@ -12,6 +12,14 @@ export interface StageResult {
   name: string;
   status: "pass" | "fail" | "skipped";
   duration_ms: number;
+  /** HQ-H H2: true only on a stage that failed, named no acceptance criterion, and passed when run once more. */
+  rerun?: true;
+}
+
+/** A stage that passed only on its rerun, and the tests its first attempt reported failing (H2). */
+export interface FlakyStage {
+  stage: string;
+  tests: string[];
 }
 
 export interface StagesOutcome {
@@ -19,6 +27,8 @@ export interface StagesOutcome {
   stages: StageResult[];
   failed: { stage: string; output: string } | null;
   failed_acs: string[];
+  /** The stages that passed only on a rerun; empty when none did. */
+  flaky: FlakyStage[];
 }
 
 const git = (dir: string, ...args: string[]): Buffer =>
@@ -141,6 +151,7 @@ export function runStages(
 ): StagesOutcome {
   mkdirSync(logDir, { recursive: true });
   const results: StageResult[] = [];
+  const flaky: FlakyStage[] = [];
   let failed: StagesOutcome["failed"] = null;
 
   for (const stage of stages) {
@@ -151,21 +162,26 @@ export function runStages(
     }
     onStage(stage);
     const started = Date.now();
-    const run = spawnSync(stage.run, {
-      cwd: resolve(dir, stage.cwd ?? "."),
-      env: { ...withoutGitEnv(), ...Object.fromEntries(Object.entries(stage.env ?? {}).map(([k, v]) => [k, String(v)])) },
-      shell: true,
-      windowsHide: true,
-      maxBuffer: 256 << 20,
-      timeout: (stage.timeout_minutes ?? 15) * 60_000,
-    });
-    const output = Buffer.concat([run.stdout ?? Buffer.alloc(0), run.stderr ?? Buffer.alloc(0)]).toString("utf8")
-      + (run.error ? `\n${(run.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? `timed out after ${stage.timeout_minutes ?? 15} minutes` : run.error.message}\n` : "");
-    writeFileSync(join(logDir, `${stage.name}.log`), output);
+    let attempt = runStage(dir, stage);
+    // HQ-H H2: a failure that names no acceptance criterion may be the machine's (a scanner holding a file, a
+    // timeout under load), not the task's, so the stage runs once more. One naming a criterion is the task's own
+    // test speaking, and is never rerun. A pass on the rerun is recorded as flaky; a second failure stands.
+    let rerun = false;
+    rmSync(join(logDir, `${stage.name}.first.log`), { force: true }); // an earlier run's, which would read as this one's
+    if (!attempt.passed && !AC_ID_ONE.test(attempt.output)) {
+      writeFileSync(join(logDir, `${stage.name}.first.log`), attempt.output);
+      const first = attempt.output;
+      attempt = runStage(dir, stage);
+      if (attempt.passed) {
+        rerun = true;
+        flaky.push({ stage: stage.name, tests: failingTests(first) });
+      }
+    }
+    writeFileSync(join(logDir, `${stage.name}.log`), attempt.output);
 
-    const status: StageResult["status"] = run.status === 0 && !run.error ? "pass" : "fail";
-    results.push({ name: stage.name, status, duration_ms: Date.now() - started });
-    if (status === "fail") failed = { stage: stage.name, output };
+    const status: StageResult["status"] = attempt.passed ? "pass" : "fail";
+    results.push({ name: stage.name, status, duration_ms: Date.now() - started, ...(rerun ? { rerun: true as const } : {}) });
+    if (status === "fail") failed = { stage: stage.name, output: attempt.output };
   }
 
   return {
@@ -173,7 +189,55 @@ export function runStages(
     stages: results,
     failed,
     failed_acs: failed ? [...new Set(failed.output.match(AC_ID) ?? [])] : [],
+    flaky,
   };
+}
+
+/** One run of a stage's command, in its folder, with its environment and timeout. */
+function runStage(dir: string, stage: Stage): { passed: boolean; output: string } {
+  const run = spawnSync(stage.run, {
+    cwd: resolve(dir, stage.cwd ?? "."),
+    env: { ...withoutGitEnv(), ...Object.fromEntries(Object.entries(stage.env ?? {}).map(([k, v]) => [k, String(v)])) },
+    shell: true,
+    windowsHide: true,
+    maxBuffer: 256 << 20,
+    timeout: (stage.timeout_minutes ?? 15) * 60_000,
+  });
+  const output = Buffer.concat([run.stdout ?? Buffer.alloc(0), run.stderr ?? Buffer.alloc(0)]).toString("utf8")
+    + (run.error ? `\n${(run.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? `timed out after ${stage.timeout_minutes ?? 15} minutes` : run.error.message}\n` : "");
+  return { passed: run.status === 0 && !run.error, output };
+}
+
+/** Whether a stage's output names any acceptance criterion: AC_ID without the global flag, so test() keeps no state. */
+const AC_ID_ONE = /PLAN-\d+(?:\.\d+)+\/AC-\d+/;
+
+// The forms test runners report a failing test in, one capture each: Vitest's file line and its × line, node:test's
+// spec reporter and its TAP form, and dotnet test. Output in none of them names no tests; its log still has it all.
+const FAILING_TEST = [
+  /^\s*FAIL\s+(.+?)\s*$/,
+  /^\s*[×✗]\s+(.+?)(?:\s+\d+(?:\.\d+)?\s*m?s)?\s*$/,
+  /^\s*✖\s+(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/,
+  /^\s*not ok \d+ - (.+?)\s*$/,
+  /^\s*Failed\s+(\S.*?)\s+\[[^\]]*\]\s*$/,
+];
+const ANSI = /\u001b\[[0-9;]*m/g;
+
+/** The names of the tests a stage's output reports failing: at most 10, each at most 160 characters (H2). */
+export function failingTests(output: string): string[] {
+  const names: string[] = [];
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.replace(ANSI, "");
+    for (const form of FAILING_TEST) {
+      const name = form.exec(line)?.[1]?.trim();
+      if (!name) continue;
+      // A runner's summary repeats the names it already reported, so each is kept once.
+      const cut = name.length > 160 ? `${name.slice(0, 159)}…` : name;
+      if (!names.includes(cut)) names.push(cut);
+      break;
+    }
+    if (names.length === 10) break;
+  }
+  return names;
 }
 
 /** The marker a passing run leaves, for the gate to check against. */

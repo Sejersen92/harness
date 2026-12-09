@@ -255,8 +255,8 @@ test("the PROGRAMME-n.md template carries what the coverage check reads for a bu
 test("the plugin's version is the one that brings plan-decision ids and judgement records (PD-J)", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const plugin = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8"));
-  assert.equal(pkg.version, "0.23.0");
-  assert.equal(plugin.version, "0.23.0");
+  assert.equal(pkg.version, "0.24.0");
+  assert.equal(plugin.version, "0.24.0");
 });
 
 test("a task's scope includes its wiring: implementers change it without escalating, the evaluator accepts it (H12)", () => {
@@ -483,4 +483,56 @@ test("PD-J H2: implementers and the evaluator end every report with Choices:, an
   const report = between(dispatcher, "## Your report", "## Recording events");
   assert.match(report, /`Choices:` from every implementer and evaluator report, word for word, each under its task/);
   assert.match(judgementRule(), /under `Choices:` \(the dispatcher passes them on in its report\)/);
+});
+
+test("HQ-H H1: the planner names each task's readers, says so while it searches, and routes the tests that break to the person", () => {
+  const text = orchestratorText();
+  const plan = between(text, "1. **Plan.**", "2. **Score**");
+  assert.ok(plan.includes("**Every task names its readers (HQ-H H1).**"));
+  assert.ok(plan.includes("`Reading the codebase to find what PLAN-n.m's change breaks…`"));
+  assert.ok(plan.includes("`PLAN-n.m: <k> readers, <j> tests expected to break (<their files>)`"));
+  assert.ok(plan.includes("`PDn Test edits allowed: <file>: <the assertion, and what it becomes>; …`"));
+  assert.ok(plan.includes("Any other assertion change is still a hand-back."));
+  assert.ok(plan.includes("The intake gate refuses to start any agent on a plan while one of its tasks has no `- Readers:` field."));
+  const task = between(text, "## PLAN.md task template", "Prefer the cheapest tier");
+  assert.ok(task.includes("- Readers:\n  - app/work/work-picker.test.ts: asserts the heading"), task);
+  assert.ok(between(text, "**Then ask the person to review the scores", "   - Agreed:").includes("`7 files · 4 criteria · 6 tests · 2 test edits`"));
+});
+
+test("HQ-H H4: a task too big for its agent's turns is split at planning, with the thresholds", () => {
+  const plan = between(orchestratorText(), "1. **Plan.**", "2. **Score**");
+  for (const rule of [
+    "it changes more than 5 files beyond its wiring",
+    "it has more than 8 acceptance criteria;",
+    "one criterion needs more than 5 separate tests",
+    "`Kept whole: <why>`",
+    "**A T1 task touches at most 3 files beyond its wiring**",
+  ]) assert.ok(plan.includes(rule), rule);
+});
+
+test("HQ-H H5: a judgement record names its kind, and every Choices line starts with one", () => {
+  const text = orchestratorText();
+  assert.ok(between(text, "### JUDGEMENT template", "## Recording events").includes("Kind: <reading | test | check | wording | structure | scope | environment>"));
+  assert.ok(text.includes("**Every record names its kind** on the `Kind:` line under its heading, one of seven:"));
+  for (const name of ["impl-t1", "impl-t2", "impl-t3", "impl-t4", "evaluator"]) {
+    const agent = readFileSync(join(root, "agents", `${name}.md`), "utf8");
+    assert.ok(agent.includes("Start each line with its kind, `- <kind>: …`, one of `reading`, `test`, `check`, `wording`, `structure`, `scope` or `environment`"), name);
+  }
+});
+
+test("HQ-H H2 and H3: the agents run harness-emit alone and as given, run checks from their folder, and pass flaky stages on", () => {
+  for (const name of ["orchestrator", "dispatcher"]) {
+    const agent = readFileSync(join(root, "agents", `${name}.md`), "utf8");
+    assert.ok(agent.includes("Each event is its own Bash call: `node \"<the path the session context gives>/harness-emit.mjs\""), name);
+    assert.ok(agent.includes("When a call is refused, don't try another form: report it."), name);
+  }
+  for (const name of ["impl-t1", "impl-t2", "impl-t3", "impl-t4"]) {
+    const agent = readFileSync(join(root, "agents", `${name}.md`), "utf8");
+    assert.ok(agent.includes("never reach another folder with `--prefix`"), name);
+    assert.ok(agent.includes("**A missing tool is a stop, not a job.**"), name);
+  }
+  const evaluator = readFileSync(join(root, "agents", "evaluator.md"), "utf8");
+  assert.ok(evaluator.includes("**It reruns a flaky stage itself.**"));
+  assert.ok(evaluator.includes("`Flaky: <stage>: <the tests>`"));
+  assert.ok(readFileSync(join(root, "agents", "dispatcher.md"), "utf8").includes("every `Flaky:` line from an EVALUATE report"));
 });

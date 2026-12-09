@@ -113,7 +113,8 @@
           "result": { "enum": ["pass", "fail"] },
           "failed_acs": { "type": "array", "items": { "$ref": "harness.events.v1.json#/$defs/ac_id" }, "uniqueItems": true },
           "stages": { "type": "array", "items": { "$ref": "harness.events.v1.json#/$defs/stage_result" } },
-          "attribution": { "enum": ["task", "group"] }
+          "attribution": { "enum": ["task", "group", "environment"] },
+          "flaky": { "$ref": "harness.events.v1.json#/$defs/flaky" }
         }
       }
     },

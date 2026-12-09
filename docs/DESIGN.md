@@ -15,7 +15,8 @@ This document records the design as it stands after the review fixes (C1–C16 i
 
 ```text
 request ─▶ orchestrator (main thread, Opus): interprets
-             1. settles the brief with the person, writes PLAN.md: tasks, acceptance criteria (AC-n), dependencies, file scope
+             1. settles the brief with the person, writes PLAN.md: tasks, acceptance criteria (AC-n), dependencies, file scope,
+                and each task's readers: what reads what it changes, the tests that will break listed as test edits (0.24.0)
              2. scores each task on the rubric ─▶ score_band ─▶ overrides ─▶ tier_planned
              3. hands the plan to the dispatcher, once
            ─▶ dispatcher (one subagent per plan, Sonnet, an empty context): runs each task by fixed rules
@@ -26,6 +27,8 @@ request ─▶ orchestrator (main thread, Opus): interprets
              8. returns DONE, or ESCALATE at the first thing that needs a judgment
            ─▶ orchestrator: reports, or judges the stop (fixes the plan, asks the person) and hands the rest over again
 ```
+
+**Readers and size are settled at planning** (HQ-H, 0.24.0). Before scoring a task, the orchestrator searches the code and tests for what reads what the task changes and lists it under `- Readers:`, saying `Reading the codebase to find what PLAN-n.m's change breaks…` while it does. A test that will break becomes an approved test edit in the brief's Decisions instead of a hand-back mid-run: six of SERIES-41's eight hand-backs were exactly that. The intake gate refuses a plan with a task that has no `- Readers:`. A task over the split thresholds (more than 5 files, 8 criteria, or 5 tests for one criterion) is split, because the other two SERIES-41 stops were tasks that ran out of turns. See [HQ-HARNESS-QUALITY.md](HQ-HARNESS-QUALITY.md).
 
 From 0.10.0 the loop is the dispatcher's, not the orchestrator's (PreviouslyUpcoming's RUN-ROLES.md has the reasons and the figures): the orchestrator's context was re-read on every step of the loop, which was about 60% of its cost. The rule that makes the split safe: **everything the dispatcher needs is in `PLAN.md`, never only in the conversation.**
 
@@ -126,6 +129,7 @@ Plugin subagents ignore `hooks`, `mcpServers` and `permissionMode` in their fron
 - **`harness-eval`** is a stage runner. It reads `eval.stages` from `routing.yaml` (`{ name, run, cwd?, env?, timeout_minutes? }`) and runs each command through the shell in order, so it doesn't care which test framework a repo uses. For PU the stages are `dotnet build` and tests for the CLI, then `npm run lint` and `npm run build` for the web app. `npm run gate` is left out: it needs a running dev server and a sign-in, so it stays a manual check (decided 2026-10-07).
   - **It evaluates exactly what will be committed.** The stages run on the working tree, so it refuses (exit 2) while anything is unstaged or untracked, and when nothing is staged or there are no stages. A pass is void if the staged diff or working tree changed while it ran.
   - **A stage can be scoped to paths** (0.21.0). With `paths: [globs]`, a commit's eval runs the stage only when a staged file matches one (`**` any run of folders, `*` within one folder); the others are recorded as `skipped` with "no staged file under its paths". A stage without `paths` always runs, and `--ci` runs every stage. A commit no stage applies to (docs only, say) passes without building, and says so. Why: every PU commit paid the full ~3.5-minute eval, docs-only ones included (2026-11-23). List everything a stage's build or tests read, not only its folder: PU's CLI stages also name `contracts/**`, `hooks/**`, `CHANGELOG.md` and the embedded prompt.
+  - **A failure that names no acceptance criterion is rerun once** (0.24.0, HQ-H H2). It may be the machine's (a scanner holding a file, a timeout under load), so the stage runs again at once. A pass on the rerun is a pass: the stage line says `(failed, passed on rerun: <tests>)`, `eval.completed` carries `attribution: "environment"` and `flaky[{stage, tests}]`, and the first attempt is kept as `<stage>.first.log`. A failure naming an AC is the task's own test, and is never rerun.
   - **The first failing stage stops the run.** Later stages are recorded as `skipped`. Each stage's full output is in `.harness/state/eval/<stage>.log`; the console shows the failing stage's last 60 lines and any AC ids (`PLAN-n.m/AC-k`) in its output, which become `failed_acs`.
   - **The marker.** A run that starts deletes the old marker, so a failure also revokes an earlier pass. A pass writes `.claude/state/eval-pass.json` with `sha256(git diff --cached --binary)`, `HEAD`, a timestamp, the task ids and `config_sha256`. `harness-eval` is the only thing allowed to write it.
   - `eval.*` events are written only inside Claude Code (there is a session id). A run by hand or with `--ci` still gates, records nothing, and is not counted as an emit failure. `--ci` evaluates the checkout as it is and writes no marker.

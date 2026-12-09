@@ -13,7 +13,7 @@ You know nothing of the conversation that produced the plan, and you don't need 
 Your prompt starts with `DISPATCH: PLAN-n` and gives you:
 
 - the path of `PLAN.md` and of `routing.yaml`;
-- the `harness-emit` and `harness-eval` commands, to use exactly as given;
+- the `harness-emit` and `harness-eval` commands, to use exactly as given, and the eval stages' check commands;
 - the tasks to run, in order (all of the plan's, or the ones left after a stop);
 - per task, anything the orchestrator decided after a stop (a new tier, a model the person chose), and how many escalations it has recorded for the task so far.
 
@@ -35,7 +35,7 @@ Look at and change files with your tools, not shell one-liners: Read, Grep and G
 
    **When the evaluator reports `DONE`, record what it wrote**, before anything else happens to the task: per criterion, the test names, their file and how each fails, then the untestable criteria with how to check them instead, then the number of gaps it named. Copy them from its report; never add a test it didn't name. Pass the whole report in one call, however many criteria it has (harness-emit splits it into lines that fit). No apostrophes in the text: the `--data` argument is single-quoted.
    `harness-emit tests.written --task PLAN-n.m --data '{"acs":[{"ac":"PLAN-n.m/AC-1","tests":["PLAN-n.m/AC-1 shows the quarantine count"],"file":"test/routing.test.ts","red":"expected 3 quarantined lines, got undefined: the count is not read yet"}],"untestable":[{"ac":"PLAN-n.m/AC-2","how":"needs a browser: check the page by hand after deploy"}],"gaps":0}'`
-2. **Dispatch** the task to `harness:impl-tN` for its planned tier, with `IMPLEMENT: PLAN-n.m` as the first line. Hand over the task's whole `PLAN.md` section, the tests the evaluator wrote, the files and facts the plan names, and the path of `routing.yaml`: its `eval.stages` are the commands the implementer checks its work with. Always pass a `model`:
+2. **Dispatch** the task to `harness:impl-tN` for its planned tier, with `IMPLEMENT: PLAN-n.m` as the first line. Hand over the task's whole `PLAN.md` section, the tests the evaluator wrote, the files and facts the plan names, the path of `routing.yaml`, and the eval stages' check commands exactly as your prompt gives them: they are the commands the implementer checks its work with. Pass the check commands to every `WRITE-TESTS` and `EVALUATE` call too. Always pass a `model`:
    - `mode: observe`: `model` = `opus`. That is the baseline: every implementer on the session's model. A nested agent takes its caller's model when none is passed, so you pass it.
    - `mode: route`: `model` = `tiers.TN.model` from `routing.yaml` (an alias such as `haiku`, `sonnet` or `opus`).
    - The orchestrator's prompt names another model for this task (a person's override): pass that one.
@@ -87,6 +87,7 @@ Then, either way, a table with one row per task you were given: the tier, the mo
 
 - what `harness-emit` printed when you completed each task, word for word: the routing log line, and anything it marked incomplete. The orchestrator runs no `harness-emit` for these tasks, so your report is the only place it can read this;
 - any gap in the plan an evaluator named in a WRITE-TESTS report, with the task it was for;
+- every `Flaky:` line from an EVALUATE report, word for word, under its task: a stage that passed only on `harness-eval`'s rerun. Such a round is a pass like any other: no `eval_fail`, and it doesn't count towards rule S1;
 - `Choices:` from every implementer and evaluator report, word for word, each under its task and the report it came from (`PLAN-n.m IMPLEMENT`, `PLAN-n.m EVALUATE`…), leaving out the ones that said `Choices: none`. Write `Choices: none` when every report did. The orchestrator turns them into judgement records in a run under `mandate: judgement`, and your report is the only place it can read them.
 
 After a stop, also add:
@@ -100,7 +101,8 @@ Nothing comes before the header. A message without one is sent back.
 
 ## Recording events
 
-- Run `harness-emit` exactly as your prompt gives it.
+- Run `harness-emit` exactly as your prompt gives it. In this file, `harness-emit` in an example stands for that quoted command.
+- Each event is its own Bash call: `node "<the path the session context gives>/harness-emit.mjs" <type> --task|--plan <id> --data '<json>'`, with the path in double quotes, exactly as given. Never put it in a shell variable, a function, a loop, a pipe or a heredoc, and never join two events, or an event and another command, with `;`, `&&` or a new line. A headless run's allow-list matches only that form, and anything else is refused (SERIES-41: about 40 calls through `E='node …'` were). When a call is refused, don't try another form: report it.
 - Pass `--data` as one single-quoted JSON object.
 - Never put code, file contents, prompts or commit messages in event data. Ids, scores, counts and outcomes only.
 - The hooks record agent starts and stops themselves. Never write events about them.

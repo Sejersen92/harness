@@ -9,7 +9,7 @@ import type { Config, HarnessEvent } from "./types.ts";
 // contract). An event read back from the spool is typed by its type, the way JSON is read into a model.
 interface ScoredData { scores: Record<string, number>; total: number; score_band: string; overrides: string[]; tier_planned: string; review?: Record<string, unknown>; policy_fit?: string; recommendation?: Record<string, unknown> }
 interface StoppedData { report: string; partial: boolean; duration_ms?: number; model_requested?: string; model?: string; effort?: string }
-interface EvalCompletedData { result: string; failed_acs: string[]; stages: unknown[]; attribution?: string }
+interface EvalCompletedData { result: string; failed_acs: string[]; stages: unknown[]; attribution?: string; flaky?: unknown[] }
 interface DispatchedData { group?: string; isolation?: string; model_source?: string }
 interface CompletedData { outcome: string; final_tier: string }
 interface CommitData { commit_sha: string; files_changed: number; lines_added: number; lines_removed: number }
@@ -30,7 +30,7 @@ interface Run {
   effort?: string;
 }
 
-interface EvalRound { round: number; result: string; failed_acs: string[]; stages: unknown[]; attribution?: string }
+interface EvalRound { round: number; result: string; failed_acs: string[]; stages: unknown[]; attribution?: string; flaky?: unknown[] }
 
 const seconds = (from: string, to: string): number => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
 const last = <T>(items: readonly T[]): T | undefined => items[items.length - 1];
@@ -84,6 +84,7 @@ export function buildRecord(
     const data = dataOf<EvalCompletedData>(e);
     const round: EvalRound = { round: i + 1, result: data.result, failed_acs: data.failed_acs.filter((ac) => ac.startsWith(`${taskId}/`)), stages: data.stages };
     if (data.attribution) round.attribution = data.attribution;
+    if (data.flaky?.length) round.flaky = data.flaky;
     return round;
   });
 

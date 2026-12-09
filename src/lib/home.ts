@@ -226,6 +226,17 @@ function stageRules(stage: StageCommand, repoDir?: string): string[] {
   return forms.flatMap((form) => [`Bash(${form}*)`, ...(env ? [`Bash(${env} ${form}*)`] : [])]);
 }
 
+/**
+ * HQ-H H3: an eval stage as a ready check, the one way agents run it: from the stage's folder with `cd`, then its
+ * command, with its env in front. Every part matches a rule homeAllow writes (`cd *`, and the stage's own form), so a
+ * headless run allows it. Never `--prefix`: a tool such as tsc then reads the config of the folder it was started in
+ * (SERIES-41's PLAN-103.6 spent its turns on that).
+ */
+export function checkCommand(repoDir: string, stage: Stage): string {
+  const env = Object.entries(stage.env ?? {}).map(([k, v]) => `${k}=${String(v)}`).join(" ");
+  return `cd "${forward(join(repoDir, stage.cwd ?? "."))}" && ${env ? `${env} ` : ""}${stage.run.trim()}`;
+}
+
 /** A runner's node_modules/.bin path: relative (the agent is in the stage's folder) and, when the clone is known, absolute. */
 function binForms(runner: string, cwd: string | undefined, repoDir: string | undefined): string[] {
   const forms = [`node_modules/.bin/${runner}`];

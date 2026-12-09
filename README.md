@@ -23,6 +23,8 @@ The original design documents are in [docs/sources/](docs/sources/).
    Or install it once: run `/plugin marketplace add c:/src/harness`, then `/plugin install harness@harness-local`.
 3. Give it a task. Its plan, events and routing log land in the repository's home, `~/.harness/repos/<name>-<hash>/`.
 
+   While it plans, it reads the code for what each task's change breaks ("Reading the codebase to find what PLAN-n.m's change breaks…") and lists it under the task's `- Readers:`. The tests that will break are shown to you as test edits to approve with the scores, so a run doesn't stop on them later.
+
 In a repository that isn't enrolled, the plugin does nothing.
 
 In a repository you own, the eval can run on every pull request too. `node <this checkout>/bin/harness-init.mjs --ci --apply` writes `.github/harness-eval.yml`, holding the home's eval stages, and `.github/workflows/harness-eval.yml`, which runs `harness-eval --ci --config .github/harness-eval.yml`. It never overwrites either file. Commit both. This repository is public, so the workflow checks it out without a token. `pu harness` offers to do this for a repository you own.

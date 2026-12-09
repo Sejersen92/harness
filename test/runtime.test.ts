@@ -382,6 +382,20 @@ test("SessionStart hands the session the path to harness-emit", () => {
   assert.equal(JSON.parse(readFileSync(join(dir, ".harness-home", "plugin.json"), "utf8")).root, root);
 });
 
+test("HQ-H H3: SessionStart says to run harness-emit alone, as given, and lists every eval stage as a check command", () => {
+  const dir = makeRepo();
+  writeFileSync(join(dir, "routing.yaml"), [
+    "version: 1", "mode: observe", "eval:", "  stages:",
+    "    - { name: unit, run: npm test, cwd: web }",
+    "    - { name: build, run: npm run build, cwd: web, env: { ALLOW_LOCAL_UPSTREAM: 1 } }", "",
+  ].join("\n"));
+  const context: string = JSON.parse(hook(dir, "session-start", { session_id: SESSION, source: "startup" }).stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /Run harness-emit and harness-eval each as its own Bash call, exactly as written here: never in a shell variable, a function, a loop or a heredoc/);
+  const web = join(dir, "web").split("\\").join("/");
+  assert.ok(context.includes(`  unit: cd "${web}" && npm test`), context);
+  assert.ok(context.includes(`  build: cd "${web}" && ALLOW_LOCAL_UPSTREAM=1 npm run build`), context);
+});
+
 test("PLAN-1.3/AC-4 the routing-log record carries policy_fit, recommendation and model_source from its events", () => {
   const dir = makeRepo();
   const recommendation = { model: "opus", effort: "high", reason: "Touches the payment flow" };

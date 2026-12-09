@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoHome } from "../src/lib/config.ts";
-import { detectStages, homeAllow, homeDeny, stagesIn } from "../src/lib/home.ts";
+import { checkCommand, detectStages, homeAllow, homeDeny, stagesIn } from "../src/lib/home.ts";
 import { checks, type CheckResult } from "../src/lib/setup.ts";
 import { root } from "./validators.ts";
 import { cleanEnv, spawnGit } from "./git.ts";
@@ -376,6 +376,52 @@ test("the checks U1's first acceptance run was refused are allowed; node -e and 
   assert.ok(allowedBy(dotnet, "dotnet test DocumentService.Tests --filter Name~Digest"));
   assert.ok(allowedBy(dotnet, "dotnet restore"));
   assert.ok(!allowedBy(homeAllow("/p", [{ run: "bash scripts/check.sh" }]), "bash -c anything"), "an unknown stage stays exact");
+});
+
+test("HQ-H H3: every harness-emit example in the agents is allowed in the quoted form; the forms SERIES-41's agents invented are not", () => {
+  const plugin = String.raw`C:\src\private\harness`;
+  const allow = homeAllow(plugin, [{ run: "npm run test" }]);
+  // The command as the session context hands it out (src/hooks/session-start.ts).
+  const emit = `node "C:/src/private/harness/bin/harness-emit.mjs"`;
+  let examples = 0;
+  for (const name of ["orchestrator", "dispatcher"]) {
+    const text = readFileSync(join(root, "agents", `${name}.md`), "utf8");
+    for (const m of text.matchAll(/`harness-emit ([a-z]+(?:\.[a-z_]+)+ --(?:task|plan) \S+ --data '[^']*')`/g)) {
+      examples++;
+      const command = `${emit} ${m[1]}`;
+      assert.ok(allowedBy(allow, command), `${name}: ${command}`);
+    }
+  }
+  assert.ok(examples >= 20, `only ${examples} harness-emit examples found`);
+
+  // What the runs show agents doing instead (SERIES-41 and before, <home>/runs/*.jsonl): each is refused.
+  const data = `--task PLAN-1.1 --data '{"reason":"handback: x"}'`;
+  for (const command of [
+    `E='node C:/src/private/harness/bin/harness-emit.mjs'\n$E human.intervention ${data}`,
+    `j(){ node "C:/src/private/harness/bin/harness-emit.mjs" "$@"; }; j human.intervention ${data}`,
+    `for r in a b; do node "C:/src/private/harness/bin/harness-emit.mjs" human.intervention ${data}; done`,
+    `node C:/src/private/harness/bin/harness-emit.mjs human.intervention ${data}`,
+    // PLAN-76.6: the quoted form, joined to a command the list doesn't allow, is refused as a whole.
+    `${emit} tests.written --task PLAN-1.1 --data '{"gaps":0}'; awk -F: '$1>930' x`,
+  ]) assert.ok(!allowedBy(allow, command), command);
+});
+
+test("HQ-H H3: every eval stage's check command, as the session context lists it, is allowed", () => {
+  const repo = String.raw`C:\src\private\previouslyupcoming`;
+  const stages = [
+    { name: "cli-build", run: "dotnet build cli/PreviouslyUpcoming.Cli --nologo" },
+    { name: "web-lint", run: "npm run lint", cwd: "previouslyupcoming" },
+    { name: "web-test", run: "npm test", cwd: "previouslyupcoming" },
+    { name: "web-build", run: "npm run build", cwd: "previouslyupcoming", env: { ALLOW_LOCAL_UPSTREAM: 1 } },
+  ];
+  const allow = homeAllow(String.raw`C:\tools\harness`, stages, repo);
+  assert.deepEqual(stages.map((s) => checkCommand(repo, s)), [
+    `cd "C:/src/private/previouslyupcoming" && dotnet build cli/PreviouslyUpcoming.Cli --nologo`,
+    `cd "C:/src/private/previouslyupcoming/previouslyupcoming" && npm run lint`,
+    `cd "C:/src/private/previouslyupcoming/previouslyupcoming" && npm test`,
+    `cd "C:/src/private/previouslyupcoming/previouslyupcoming" && ALLOW_LOCAL_UPSTREAM=1 npm run build`,
+  ]);
+  for (const s of stages) assert.ok(allowedBy(allow, checkCommand(repo, s)), checkCommand(repo, s));
 });
 
 test("SERIES-14's refused checks are allowed: npm test's other forms, its runner from another folder, and git rm; rm still is not", () => {
