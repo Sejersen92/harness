@@ -103,7 +103,7 @@ if (files && outOfScope.size === config.stages.length) {
 }
 
 const logDir = join(config.metadataDir, "state", "eval");
-const outcome = runStages(config.dir, config.stages, logDir, { onStage: progress, applies: (s) => !outOfScope.has(s.name) });
+const outcome = runStages(config.dir, config.stages, logDir, { onStage: progress, applies: (s) => !outOfScope.has(s.name), taskIds });
 
 emit("eval.completed", {
   result: outcome.result,

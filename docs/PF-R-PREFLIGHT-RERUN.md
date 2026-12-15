@@ -1,3 +1,7 @@
+> **Built as PF-R (Harness 0.24.1), 2026-12-15,** in `src/lib/eval.ts` (`namesTaskCriterion`, `runStages`' `taskIds` option), `src/cli/harness-eval.ts` (passes `taskIds`), the rebuilt `bin/harness-eval.mjs`, and the tests in `test/eval.test.ts`. Built by Claude in a session, not as a series: this checkout is the plugin a series runs on. Calls made while building:
+> - **A task's id is matched whole:** `PLAN-1.12/AC-2` is not `PLAN-1.1`'s criterion.
+> - **`failed_acs` and `attribution: "task"` still read the whole failing output (R3),** so a failure naming another plan's criterion is still listed with it, as before.
+
 # PF-R: a failure that isn't the task's gets its one rerun, in a repository whose tests are all named after criteria (Harness)
 
 **Status:** DECIDED, 2026-12-15. Mikkel asked for it after the preflight blocked three series runs in a day ("I find it worrisome that our Preflight is breaking now. How can we fix it?"). R1–R4 are Claude's calls, and Mikkel may strike any of them at review. The PreviouslyUpcoming half (the two timing-sensitive tests) is a separate brief, PF-T, in that repository.

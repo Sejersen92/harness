@@ -147,7 +147,9 @@ const AC_ID = /PLAN-\d+(?:\.\d+)+\/AC-\d+/g;
  */
 export function runStages(
   dir: string, stages: readonly Stage[], logDir: string,
-  { onStage = () => {}, applies = () => true }: { onStage?: (stage: Stage) => void; applies?: (stage: Stage) => boolean } = {},
+  { onStage = () => {}, applies = () => true, taskIds = [] }: {
+    onStage?: (stage: Stage) => void; applies?: (stage: Stage) => boolean; taskIds?: readonly string[];
+  } = {},
 ): StagesOutcome {
   mkdirSync(logDir, { recursive: true });
   const results: StageResult[] = [];
@@ -163,12 +165,13 @@ export function runStages(
     onStage(stage);
     const started = Date.now();
     let attempt = runStage(dir, stage);
-    // HQ-H H2: a failure that names no acceptance criterion may be the machine's (a scanner holding a file, a
-    // timeout under load), not the task's, so the stage runs once more. One naming a criterion is the task's own
-    // test speaking, and is never rerun. A pass on the rerun is recorded as flaky; a second failure stands.
+    // HQ-H H2: a failure may be the machine's (a scanner holding a file, a timeout under load), not the task's, so the
+    // stage runs once more. PF-R R1/R2: only a failing test that names a criterion of a task being evaluated is that
+    // task's own test speaking, and is never rerun; without --task every failure gets its rerun. A pass on the rerun is
+    // recorded as flaky; a second failure stands.
     let rerun = false;
     rmSync(join(logDir, `${stage.name}.first.log`), { force: true }); // an earlier run's, which would read as this one's
-    if (!attempt.passed && !AC_ID_ONE.test(attempt.output)) {
+    if (!attempt.passed && !namesTaskCriterion(attempt.output, taskIds)) {
       writeFileSync(join(logDir, `${stage.name}.first.log`), attempt.output);
       const first = attempt.output;
       attempt = runStage(dir, stage);
@@ -208,8 +211,17 @@ function runStage(dir: string, stage: Stage): { passed: boolean; output: string 
   return { passed: run.status === 0 && !run.error, output };
 }
 
-/** Whether a stage's output names any acceptance criterion: AC_ID without the global flag, so test() keeps no state. */
-const AC_ID_ONE = /PLAN-\d+(?:\.\d+)+\/AC-\d+/;
+/**
+ * PF-R R1: whether one of the failing tests a stage's output reports names a criterion of one of `taskIds`
+ * (`PLAN-n.m/AC-k` with `PLAN-n.m` among them). Passing or skipped tests' names don't count, nor does another plan's
+ * criterion, and output whose failing tests can't be read names none. With no task ids it is never true (R2).
+ */
+export function namesTaskCriterion(output: string, taskIds: readonly string[]): boolean {
+  if (taskIds.length === 0) return false;
+  const tasks = new Set(taskIds);
+  return failingTests(output).some((name) =>
+    [...name.matchAll(AC_ID)].some((m) => tasks.has(m[0].slice(0, m[0].lastIndexOf("/AC-")))));
+}
 
 // The forms test runners report a failing test in, one capture each: Vitest's file line and its × line, node:test's
 // spec reporter and its TAP form, and dotnet test. Output in none of them names no tests; its log still has it all.
