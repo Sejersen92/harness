@@ -7601,7 +7601,7 @@ function withoutGitEnv(env = process.env) {
 }
 var AC_ID = /PLAN-\d+(?:\.\d+)+\/AC-\d+/g;
 function runStages(dir, stages, logDir2, { onStage = () => {
-}, applies = () => true } = {}) {
+}, applies = () => true, taskIds: taskIds2 = [] } = {}) {
   mkdirSync2(logDir2, { recursive: true });
   const results = [];
   const flaky = [];
@@ -7616,7 +7616,7 @@ function runStages(dir, stages, logDir2, { onStage = () => {
     let attempt = runStage(dir, stage);
     let rerun = false;
     rmSync(join2(logDir2, `${stage.name}.first.log`), { force: true });
-    if (!attempt.passed && !AC_ID_ONE.test(attempt.output)) {
+    if (!attempt.passed && !namesTaskCriterion(attempt.output, taskIds2)) {
       writeFileSync2(join2(logDir2, `${stage.name}.first.log`), attempt.output);
       const first = attempt.output;
       attempt = runStage(dir, stage);
@@ -7652,7 +7652,11 @@ ${run.error.code === "ETIMEDOUT" ? `timed out after ${stage.timeout_minutes ?? 1
 ` : "");
   return { passed: run.status === 0 && !run.error, output };
 }
-var AC_ID_ONE = /PLAN-\d+(?:\.\d+)+\/AC-\d+/;
+function namesTaskCriterion(output, taskIds2) {
+  if (taskIds2.length === 0) return false;
+  const tasks = new Set(taskIds2);
+  return failingTests(output).some((name) => [...name.matchAll(AC_ID)].some((m) => tasks.has(m[0].slice(0, m[0].lastIndexOf("/AC-")))));
+}
 var FAILING_TEST = [
   /^\s*FAIL\s+(.+?)\s*$/,
   /^\s*[×✗]\s+(.+?)(?:\s+\d+(?:\.\d+)?\s*m?s)?\s*$/,
@@ -7886,7 +7890,7 @@ if (files && outOfScope.size === config.stages.length) {
   say(`harness-eval: no stage's paths match the ${files.length} staged file(s), so there is nothing to build or test for this commit`);
 }
 var logDir = join4(config.metadataDir, "state", "eval");
-var outcome = runStages(config.dir, config.stages, logDir, { onStage: progress, applies: (s) => !outOfScope.has(s.name) });
+var outcome = runStages(config.dir, config.stages, logDir, { onStage: progress, applies: (s) => !outOfScope.has(s.name), taskIds });
 emit("eval.completed", {
   result: outcome.result,
   stages: outcome.stages,

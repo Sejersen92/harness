@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, root, validatorFor, type Line } from "./validators.ts";
 import { cleanEnv, git } from "./git.ts";
-import { failingTests } from "../src/lib/eval.ts";
+import { failingTests, namesTaskCriterion } from "../src/lib/eval.ts";
 
 type Repo = { dir: string; g: (...args: string[]) => Buffer };
 
@@ -401,6 +401,63 @@ test("HQ-H H2: --ci reruns the same way", () => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /failed, passed on rerun: parses the record/);
   assert.match(result.stdout, /PASS \(1 stage passed only on a rerun: the environment, not the task\) \(ci, no marker written\)/);
+});
+
+// PF-R: the rerun is decided by the failing tests, and only the evaluated tasks' own criteria block it.
+
+/** A stage that fails every time it runs, printing `output`, from a script file so the output can span lines. */
+function brokenStage(name: string, output: string): string {
+  const scripts = mkdtempSync(join(tmpdir(), "harness-broken-"));
+  const script = join(scripts, "broken.mjs").split("\\").join("/");
+  writeFileSync(script, `console.log(${JSON.stringify(output)});\nprocess.exit(1);\n`);
+  return `    - { name: ${name}, run: 'node "${script}"' }`;
+}
+
+// C3's first attempt: dotnet names skipped and passing tests after criteria; the one failing test names none.
+const DOTNET_FIRST = [
+  "  Skipped PLAN-73.3/AC-3 a symbolic link to the clone is an overlap [1 ms]",
+  "  Passed PLAN-9.9/AC-1 the store keeps the order [4 ms]",
+  "  Failed SL the real launcher kills a heartbeat-only run [3 s]",
+].join("\n");
+
+const PF_R_SHAPES: { name: string; args: string[]; first: string; test: string }[] = [
+  { name: "C2 another plan's criterion, with --task", args: ["--task", "PLAN-1.1"], first: "✖ PLAN-52.3/AC-3 renders the trace (31000ms)", test: "PLAN-52.3/AC-3 renders the trace" },
+  { name: "C3 dotnet: criteria only on skipped and passing lines, with --task", args: ["--task", "PLAN-1.1"], first: DOTNET_FIRST, test: "SL the real launcher kills a heartbeat-only run" },
+  { name: "C4 the task's criterion, but --ci has no task", args: ["--ci"], first: "✖ PLAN-1.1/AC-2 shows the count (3ms)", test: "PLAN-1.1/AC-2 shows the count" },
+];
+
+for (const shape of PF_R_SHAPES) {
+  test(`PF-R ${shape.name}: the stage is rerun, and a pass on the rerun is recorded flaky with the failing test`, () => {
+    const repo = makeRepo([flakyStage("unit", shape.first)]);
+    if (!shape.args.includes("--ci")) stageChange(repo);
+
+    const result = run(repo.dir, shape.args);
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /failed, passed on rerun/);
+    assert.ok(result.stdout.includes(shape.test), `the flaky line names ${shape.test}: ${result.stdout}`);
+  });
+
+  test(`PF-R C5 ${shape.name}: a stage that fails twice still fails, with nothing flaky`, () => {
+    const repo = makeRepo([brokenStage("unit", shape.first)]);
+    if (!shape.args.includes("--ci")) stageChange(repo);
+
+    const result = run(repo.dir, shape.args);
+
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /FAIL at unit/);
+    assert.doesNotMatch(result.stdout, /passed on rerun/);
+    assert.ok(existsSync(join(repo.dir, ".harness", "state", "eval", "unit.first.log")), "the first attempt is kept, so it was rerun");
+  });
+}
+
+test("PF-R namesTaskCriterion: only a failing test naming an evaluated task's criterion counts", () => {
+  assert.equal(namesTaskCriterion("✖ PLAN-1.1/AC-2 shows the count (3ms)", ["PLAN-1.1"]), true);
+  assert.equal(namesTaskCriterion("✖ PLAN-1.12/AC-2 another task, a longer id (3ms)", ["PLAN-1.1"]), false);
+  assert.equal(namesTaskCriterion("✖ PLAN-52.3/AC-3 renders the trace (3ms)", ["PLAN-1.1"]), false);
+  assert.equal(namesTaskCriterion(DOTNET_FIRST, ["PLAN-73.3", "PLAN-9.9"]), false);
+  assert.equal(namesTaskCriterion("✖ PLAN-1.1/AC-2 shows the count (3ms)", []), false);
+  assert.equal(namesTaskCriterion("something broke, no test named", ["PLAN-1.1"]), false);
 });
 
 test("HQ-H H2: failingTests reads the failing test names of Vitest, node:test and dotnet test, at most 10, each at most 160 characters", () => {
