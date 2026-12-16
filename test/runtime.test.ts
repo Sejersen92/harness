@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseReport } from "../src/lib/ids.ts";
@@ -474,11 +474,16 @@ test("a task that went through hand-backs is trimmed in steps, keeps every run, 
   assert.ok(bytes >= 4096, `the test's record is still over 4 KB after every step (${bytes} bytes)`);
 
   // The routing log takes it all the same: a size refusal is a hand-back no one should have to answer.
+  // Removed afterwards: a left-over .harness/routing-log in Temp reads as a Harness repository to pu sync.
   const dir = mkdtempSync(join(tmpdir(), "harness-routing-"));
-  const config = { dir, metadataDir: join(dir, ".harness") } as Config;
-  assert.equal(writeRoutingLog(config, trimmed), true);
-  assert.equal(existsSync(join(dir, ".harness", "emit-failures")), false, "nothing was recorded as not written");
-  assert.deepEqual(readRoutingLog(config).map((r) => r.task_id), ["PLAN-2.1"]);
+  try {
+    const config = { dir, metadataDir: join(dir, ".harness") } as Config;
+    assert.equal(writeRoutingLog(config, trimmed), true);
+    assert.equal(existsSync(join(dir, ".harness", "emit-failures")), false, "nothing was recorded as not written");
+    assert.deepEqual(readRoutingLog(config).map((r) => r.task_id), ["PLAN-2.1"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 
   // Steps stop at the first that fits: a record a little over keeps its justifications.
   const small = { ...record, runs: record.runs.slice(0, 15), gate: { denials: 0, denial_reasons: [], allowed: 1 }, rubric: { scores: {}, total: 9, justifications: { a: "short" } } };
