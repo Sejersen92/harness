@@ -536,3 +536,70 @@ test("HQ-H H2 and H3: the agents run harness-emit alone and as given, run checks
   assert.ok(evaluator.includes("`Flaky: <stage>: <the tests>`"));
   assert.ok(readFileSync(join(root, "agents", "dispatcher.md"), "utf8").includes("every `Flaky:` line from an EVALUATE report"));
 });
+
+// ---- FN-1H: a series sitting held from the phone (docs/FN-1H-PHONE-SITTING.md S1-S6). PD2: exact markers only. ----
+
+const phoneHeading = "## A series sitting from the phone: `SERIES: <brief>, phone`";
+/** The phone section: from its heading to `## Planning a programme` (PD2). */
+const phoneSection = (): string => between(orchestratorText(), `\n${phoneHeading}\n`, "## Planning a programme");
+
+test("PLAN-1.1/AC-1 the phone section has its own heading after the SERIES-n.md template, the series section points to it, and no S1-S6 labels", () => {
+  const text = orchestratorText();
+  const at = text.indexOf(`\n${phoneHeading}\n`);
+  assert.ok(at >= 0, "no section headed exactly " + phoneHeading);
+  const fence = text.indexOf("\n```\n", text.indexOf("```markdown", text.indexOf("## SERIES-n.md template")));
+  assert.ok(fence >= 0 && fence < at && at < text.indexOf("## Planning a programme"), "the phone section is not between the SERIES-n.md template's closing fence and ## Planning a programme");
+  assert.match(between(text, "## Planning a series: `SERIES: <brief>`\n", "\n1. **Split"), /phone/, "the series section's opening paragraph doesn't point to the phone section");
+  assert.doesNotMatch(phoneSection(), /\bS[1-6]\b/, "the phone rules are labelled S1-S6, which name the dispatcher's stop rules");
+});
+
+test("PLAN-1.1/AC-2 the phone section names the start line and the resume command", () => {
+  const phone = phoneSection();
+  for (const marker of ["`SERIES: <brief path>, phone`", "`claude -p`", "AskUserQuestion", "`claude -p --resume <session>`"])
+    assert.ok(phone.includes(marker), `the phone section doesn't say ${marker}`);
+});
+
+test("PLAN-1.1/AC-3 the phone section gives the reply's question format and the score review's two options", () => {
+  const phone = phoneSection();
+  for (const marker of ["at most 4", "`1.`", "`2.`", "`(a) <text>`", "` (recommended)`", "`(a) Agree`", "`(b) Adjust: say what to change`"])
+    assert.ok(phone.includes(marker), `the phone section doesn't say ${marker}`);
+});
+
+test("PLAN-1.1/AC-4 the three SITTING: last lines are in the phone section and nowhere else in the file", () => {
+  const text = orchestratorText();
+  const phone = phoneSection();
+  for (const marker of ["`SITTING: waiting`", "`SITTING: done SERIES-n`", "`SITTING: stopped <one-line reason>`"])
+    assert.ok(phone.includes(marker), `the phone section doesn't say ${marker}`);
+  const rest = text.replace(phone, "");
+  for (const line of ["SITTING: waiting", "SITTING: done", "SITTING: stopped"])
+    assert.ok(!rest.includes(line), `${line} appears outside the phone section`);
+});
+
+test("PLAN-1.1/AC-5 the phone section reads Go with your recommendations and records an answered review as the person's", () => {
+  const phone = phoneSection();
+  for (const marker of ["Go with your recommendations", "\"by\":\"human\""])
+    assert.ok(phone.includes(marker), `the phone section doesn't say ${marker}`);
+});
+
+test("PLAN-1.1/AC-6 the phone section writes the same PLAN.md and SERIES-n.md as a sitting at the keyboard", () => {
+  const phone = phoneSection();
+  for (const marker of ["`PLAN.md`", "`SERIES-n.md`"])
+    assert.ok(phone.includes(marker), `the phone section doesn't name ${marker}`);
+});
+
+test("PLAN-1.1/AC-7 step 0's headless bullet points to the phone section, and step 2's last bullet is the PD4 text", () => {
+  const text = orchestratorText();
+  const headless = between(text, "0. **Intake", "1. **Plan.**").split("\n").find((l) => l.startsWith("   - **Run headless")) ?? "";
+  assert.ok(headless.includes("write the open questions as your reply and stop. Dispatch nothing."), "step 0's headless sentence changed");
+  assert.match(headless, /phone/, "step 0's headless bullet doesn't point to the phone section");
+  const last = between(text, "2. **Score**", "3. **Hand the plan over.**").trimEnd().split("\n").at(-1);
+  assert.equal(last, "   - Headless with no one to answer, or the person doesn't answer: record without `review`, which reads as not reviewed. A phone sitting's score review is answered in its next turn (its section, below): record it as above, agreed or overruled, with `\"by\":\"human\"`, and it approves the test edits as at the keyboard.");
+});
+
+test("PLAN-1.1/AC-8 a sitting at the keyboard still asks with AskUserQuestion, and the README names the phone mode at 0.25.0", () => {
+  const text = orchestratorText();
+  assert.ok(between(text, "## Planning a series", "## SERIES-n.md template").includes("one AskUserQuestion listing every task of every plan"));
+  assert.ok(between(text, "0. **Intake", "1. **Plan.**").includes("with AskUserQuestion"));
+  const readme = readFileSync(join(root, "README.md"), "utf8").replace(/\r\n/g, "\n").split("\n");
+  assert.ok(readme.some((l) => l.includes("SERIES: <brief>, phone") && l.includes("0.25.0")), "README.md has no line naming the phone mode with SERIES: <brief>, phone and 0.25.0");
+});
