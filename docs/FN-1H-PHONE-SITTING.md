@@ -1,6 +1,6 @@
 # FN-1H: a series sitting held from the phone, one turn at a time
 
-**Status:** DRAFT, 2026-12-21. It waits on Mikkel's answers to FN-1 Q1–Q4 (asked in PreviouslyUpcoming's `briefs/FN-1P.md`). This brief exists only if Q1 is answered (a). **Read nothing outside this repository:** the protocol below is copied word for word into `briefs/FN-1P.md` in PreviouslyUpcoming, which builds the other side.
+**Status:** DECIDED, 2026-12-21: Mikkel took FN-1 Q1–Q4 as recommended (asked in PreviouslyUpcoming's `briefs/FN-1P.md`). Q1 (a) puts the phone-sitting protocol here, in the Harness. **Read nothing outside this repository:** the protocol below is copied word for word into `briefs/FN-1P.md` in PreviouslyUpcoming, which builds the other side.
 
 ## Why
 
