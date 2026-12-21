@@ -252,11 +252,11 @@ test("the PROGRAMME-n.md template carries what the coverage check reads for a bu
   assert.match(template, /^- S\d+: /m, "Not doing shows no story line");
 });
 
-test("the plugin's version is the one that brings plan-decision ids and judgement records (PD-J)", () => {
+test("PLAN-1.2/AC-1 the plugin's version is the one that brings the phone sitting (FN-1H)", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const plugin = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8"));
-  assert.equal(pkg.version, "0.24.1");
-  assert.equal(plugin.version, "0.24.1");
+  assert.equal(pkg.version, "0.25.0");
+  assert.equal(plugin.version, "0.25.0");
 });
 
 test("a task's scope includes its wiring: implementers change it without escalating, the evaluator accepts it (H12)", () => {

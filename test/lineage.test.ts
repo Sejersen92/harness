@@ -392,9 +392,9 @@ test("PD-J H1: the hook refuses an agent on a plan with an unnumbered decision, 
 
 // --- C10 -------------------------------------------------------------------------------------------------------
 
-test("LN1 C10: the plugin is 0.24.1 everywhere it says its version", () => {
-  for (const file of ["package.json", ".claude-plugin/plugin.json"]) assert.equal(JSON.parse(text(file)).version, "0.24.1", file);
-  assert.equal(JSON.parse(text("package-lock.json")).version, "0.24.1", "package-lock.json");
+test("LN1 C10: the plugin is 0.25.0 everywhere it says its version", () => {
+  for (const file of ["package.json", ".claude-plugin/plugin.json"]) assert.equal(JSON.parse(text(file)).version, "0.25.0", file);
+  assert.equal(JSON.parse(text("package-lock.json")).version, "0.25.0", "package-lock.json");
 });
 
 test("HQ-H H1: the gate refuses a plan whose task has no Readers, and takes Readers: none (<why>)", () => {
